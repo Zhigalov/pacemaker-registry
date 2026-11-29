@@ -75,8 +75,11 @@ def _save_request(body, kind, contact, images):
 def _telegram_settings():
     token = os.getenv('SUPPORT_TELEGRAM_BOT_TOKEN', '')
     chat_id = os.getenv('SUPPORT_TELEGRAM_CHAT_ID', '')
-    if re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+', token) and re.fullmatch(r'-[1-9][0-9]*', chat_id):
-        return token, chat_id
+    origin = os.getenv('SUPPORT_TELEGRAM_API_BASE_URL', 'https://api.telegram.org').rstrip('/')
+    if (re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+', token)
+            and re.fullmatch(r'-[1-9][0-9]*', chat_id)
+            and re.fullmatch(r'https://[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+', origin)):
+        return token, chat_id, origin
     return None
 
 
@@ -84,7 +87,7 @@ def _notify(request_id):
     settings = _telegram_settings()
     if settings is None:
         return False
-    token, chat_id = settings
+    token, chat_id, origin = settings
     url = f'https://pacersreg.ru/admin/support/{request_id}'
     try:
         with db.connect_database() as conn:
@@ -93,7 +96,7 @@ def _notify(request_id):
             if pending is None or pending[0] is not None:
                 return pending is not None
             response = httpx.post(
-                f'https://api.telegram.org/bot{token}/sendMessage',
+                f'{origin}/bot{token}/sendMessage',
                 json={
                     'chat_id': chat_id,
                     'text': f'Новое обращение №{request_id}',

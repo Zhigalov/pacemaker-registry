@@ -892,6 +892,7 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     monkeypatch.setattr(auth, 'request_account', lambda request: account)
     monkeypatch.setenv('SUPPORT_TELEGRAM_BOT_TOKEN', '123:fake-test-token')
     monkeypatch.setenv('SUPPORT_TELEGRAM_CHAT_ID', '-100123456')
+    monkeypatch.setenv('SUPPORT_TELEGRAM_API_BASE_URL', 'https://pacersreg-test.workers.dev/')
     telegram = Mock(side_effect=[httpx.ConnectTimeout('offline'), httpx.Response(200, json={'ok': True})])
     monkeypatch.setattr(support.httpx, 'post', telegram)
 
@@ -932,6 +933,7 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert client.post(path + '/notify', headers=origin).status_code == 303
     assert client.post(path + '/notify', headers=origin).status_code == 303
     assert telegram.call_count == 2
+    assert telegram.call_args.args == ('https://pacersreg-test.workers.dev/bot123:fake-test-token/sendMessage',)
     payload = telegram.call_args.kwargs['json']
     assert payload == {'chat_id': '-100123456', 'text': f'Новое обращение №{request_id}',
         'reply_markup': {'inline_keyboard': [[{'text': 'Открыть в реестре', 'url': 'https://pacersreg.ru' + path}]]}}
