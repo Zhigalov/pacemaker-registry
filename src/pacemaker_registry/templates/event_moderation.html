@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block analytics %}{% endblock %}
+{% block title %}Заявка №{{ entry.id }} — Реестр пейсмейкеров{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('support.css') }}">{% endblock %}
+{% block content %}
+<section class="support-shell">
+  <header class="event-heading">
+    <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.decided_at else 'open' }}">← Входящие</a>
+    <h1>{{ event.name }}</h1>
+    <p>Заявка №{{ entry.id }} · {{ entry.submitted_by_login }} · {{ entry.created_at.strftime('%d.%m.%Y') }}{% if not entry.decided_at %} · На модерации{% endif %}</p>
+    <a class="quiet-link" href="/events/{{ event.id }}">Открыть соревнование →</a>
+  </header>
+  {% if delivery == 'sent' %}<p class="event-success" role="status">Уведомление отправлено в Telegram.</p>{% endif %}
+  {% if delivery == 'failed' %}<p class="error-message" role="alert">Уведомление не отправилось. Попробуйте ещё раз.</p>{% endif %}
+  <section class="event-editor">
+    <h2>Скриншоты команды</h2>
+    <ul class="support-attachments">
+      {% for position in entry.images %}
+      {% set url = '/admin/support/moderation/' ~ entry.id ~ '/images/' ~ position %}
+      <li><a href="{{ url }}" target="_blank" rel="noopener"><img src="{{ url }}" alt="Скриншот команды {{ position }}"></a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% if entry.decided_at %}
+  <section class="event-editor support-resolution">
+    <h2>{{ 'Одобрено и опубликовано' if entry.approved else 'Отклонено' }}</h2>
+    <p class="support-date">{{ entry.decided_by_login }} · {{ entry.decided_at.strftime('%d.%m.%Y') }}</p>
+    {% if entry.reason %}<p class="support-text">{{ entry.reason }}</p>{% endif %}
+  </section>
+  {% else %}
+  <section class="event-editor draft-team">
+    <h2>Добавленные результаты <span>{{ draft_results | length }}</span></h2>
+    {% include '_event_team_list.html' %}
+  </section>
+  <section class="event-editor moderation-decision">
+    <form method="post" action="/admin/support/moderation/{{ entry.id }}/decision">
+      <button class="button button--primary" name="action" value="approve">Одобрить и опубликовать</button>
+    </form>
+    <details class="draft-rating-settings">
+      <summary>Отклонить заявку</summary>
+      <form class="support-form" method="post" action="/admin/support/moderation/{{ entry.id }}/decision">
+        <label for="moderation-reason">Причина отклонения</label>
+        <textarea id="moderation-reason" name="reason" rows="3" maxlength="2000" required></textarea>
+        <button class="button draft-save" name="action" value="reject">Вернуть в черновики</button>
+      </form>
+    </details>
+  </section>
+  {% endif %}
+  {% if not entry.telegram_sent_at and notifications_enabled %}
+  <form method="post" action="/admin/support/moderation/{{ entry.id }}/notify">
+    <button class="button draft-save">Повторить уведомление в Telegram</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

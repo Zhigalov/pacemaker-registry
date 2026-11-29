@@ -25,7 +25,7 @@
 </section>
 {% if show_status_filter %}
 <nav class="event-status-filter" aria-label="Статус соревнования">
-  {% for value, title in [('all', 'Все'), ('available', 'Опубликованные'), ('draft', 'Черновики')] %}
+  {% for value, title in [('all', 'Все'), ('available', 'Опубликованные'), ('draft', 'Черновики'), ('pending_review', 'На модерации')] %}
   <a href="/events{% if value != 'all' %}?status={{ value }}{% endif %}"{% if status == value %} aria-current="page"{% endif %}>{{ title }}</a>
   {% endfor %}
 </nav>
@@ -38,14 +38,14 @@
         <div>
           <h2><a href="/events/{{ event.id }}" data-event-name>{{ event.name }}</a></h2>
           <p class="event-note event-preview-meta">
-            <span class="event-status{% if event.is_draft %} event-status--draft{% endif %}">{{ 'Черновик' if event.is_draft else 'Опубликовано' }}</span>
+            <span class="event-status{% if not event.is_public %} event-status--draft{% endif %}">{{ event.status_label }}</span>
             {% if event.target_time_type == 'sub_minute' %}<span>Саб-минута</span>{% elif event.target_time_type == 'round' %}<span>Ровное время</span>{% endif %}
             <span>{% if event.splits_enabled %}Отсечки учитываются{% else %}Отсечки отключены{% endif %}</span>
           </p>
         </div>
         <div class="event-preview-tiles">
           {% if event.result_count %}
-          <a class="event-preview-tile event-preview-count" href="{% if event.is_draft %}/events/{{ event.id }}#team{% else %}/?event_id={{ event.id }}{% endif %}"
+          <a class="event-preview-tile event-preview-count" href="{% if not event.is_public %}/events/{{ event.id }}#team{% else %}/?event_id={{ event.id }}{% endif %}"
              aria-label="Участники: {{ event.participant_count }}. Результатов: {{ event.result_count }}"
              title="Результатов: {{ event.result_count }}">
             <span>Участники</span><strong>{{ event.participant_count }}</strong>

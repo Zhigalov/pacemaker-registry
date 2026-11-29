@@ -116,6 +116,7 @@ class PacemakerProfile:
 class EventStatus(StrEnum):
     AVAILABLE = 'available'
     DRAFT = 'draft'
+    PENDING_REVIEW = 'pending_review'
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +137,18 @@ class RegistryEvent:
     @property
     def is_draft(self) -> bool:
         return self.status == EventStatus.DRAFT
+
+    @property
+    def is_public(self) -> bool:
+        return self.status == EventStatus.AVAILABLE
+
+    @property
+    def status_label(self) -> str:
+        return {
+            EventStatus.DRAFT: 'Черновик',
+            EventStatus.PENDING_REVIEW: 'На модерации',
+            EventStatus.AVAILABLE: 'Опубликовано',
+        }[self.status]
 
     @property
     def formula(self) -> EventRatingConfig:

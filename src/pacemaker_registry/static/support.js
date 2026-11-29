@@ -7,7 +7,6 @@
   const label = form.querySelector('[data-contact-label]');
   const list = form.querySelector('[data-file-list]');
   const error = form.querySelector('[data-support-error]');
-  const button = form.querySelector('[type=submit]');
   const maxFiles = Number(form.dataset.maxFiles);
   const maxUpload = Number(form.dataset.maxUpload);
   let prepared, busy = false;
@@ -65,12 +64,19 @@
     }
   }
 
-  channel.addEventListener('change', updateContact);
+  if (channel) {
+    channel.addEventListener('change', updateContact);
+    updateContact();
+  }
   files.addEventListener('change', resetFiles);
-  updateContact();
   resetFiles();
 
+  window.addEventListener('pageshow', () => { files.disabled = false; });
   form.addEventListener('formdata', event => {
+    if (files.disabled) {
+      event.formData.delete('images');
+      return;
+    }
     if (!prepared || !filesMatch(prepared.source)) return;
     event.formData.delete('images');
     prepared.images.forEach((image, i) => event.formData.append('images', image,
@@ -79,6 +85,8 @@
   form.addEventListener('submit', async event => {
     const source = Array.from(files.files);
     if (busy) { event.preventDefault(); return; }
+    const button = event.submitter || form.querySelector('[type=submit]');
+    if (button.value === 'save') { files.disabled = true; return; }
     if (prepared && filesMatch(prepared.source)) return;
     if (source.every(file => file.size <= maxUpload)) return;
     event.preventDefault();
@@ -87,6 +95,7 @@
       return;
     }
     busy = true;
+    const buttonLabel = button.textContent;
     button.disabled = true;
     button.textContent = 'Подготавливаем картинки…';
     showError('');
@@ -99,7 +108,7 @@
     } finally {
       busy = false;
       button.disabled = false;
-      button.textContent = 'Отправить обращение';
+      button.textContent = buttonLabel;
     }
     if (prepared && filesMatch(prepared.source)) form.requestSubmit(button);
   });

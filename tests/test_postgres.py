@@ -66,6 +66,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0004_accounts.sql', '0005_account_identity.sql', '0006_profile_link.sql', '0007_account_names.sql', '0008_roles.sql',
         '0009_flag_time_seconds.sql', '0010_event_splits_enabled.sql', '0011_pacemaker_reviews.sql',
         '0012_reviews_without_event.sql', '0013_profile_donation_url.sql', '0014_event_status.sql', '0015_support_requests.sql',
+        '0016_event_moderation.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -503,7 +504,7 @@ def test_concurrent_draft_imports_allow_only_one_captain(database):
         imported, = (result for result in (first.result(), second.result()) if result)
     assert imported.created and imported.event.is_draft
     assert imported.event.captain_account_id in ids
-    assert len(db.get_draft_results(imported.event)) == 1
+    assert len(db.get_event_results(imported.event)) == 1
     assert db.list_events() == ()
 
 
@@ -515,7 +516,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     migrate.migrate()
     with database() as connection:
         ids = [row[0] for row in connection.execute(
-            "INSERT INTO accounts (yandex_user_id) VALUES ('1'), ('2'), ('3') RETURNING id"
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('1', false), ('2', false), ('3', true) RETURNING id"
         )]
     captain, outsider = (auth.SignedInAccount(pid, None, None) for pid in ids[:2])
     admin = auth.SignedInAccount(ids[2], None, None, is_admin=True)
@@ -546,9 +547,9 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Опубликовать" not in page.text and "Оценка за финиш" not in page.text
     assert "Как получается итоговая оценка" not in page.text
     settings = client.get(path + "/draft").text
-    assert "Опубликовать" in settings and "Оценка за финиш" in settings
+    assert "Отправить на модерацию" in settings and "Оценка за финиш" in settings
     assert "Добавить в черновик" not in settings and "Как получается итоговая оценка" not in settings
-    opened, = db.get_draft_results(event)
+    opened, = db.get_event_results(event)
     detail_path = f"/results/{opened.id}"
     assert client.get(detail_path).status_code == 200
     assert "Тайный старт" in client.get("/events?status=draft").text
@@ -583,16 +584,19 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     result_form = {"result_url": second.source_url, "target_time": "00:49", "event_id": event.id}
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=added#team")
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate#team")
-    draft_only, = [r for r in db.get_draft_results(event) if r.id != opened.id]
+    draft_only, = [r for r in db.get_event_results(event) if r.id != opened.id]
     assert db.get_pacemaker_profile(draft_only.pacemaker_id) is None
     assert client.get(f"/pacemakers/{draft_only.pacemaker_id}").status_code == 404
-    assert client.post(path + "/draft", data=dict(data, left_good=-200)).status_code == 422
+    assert client.post(path + "/draft", data=data).status_code == 403
+    assert client.post(path + "/draft", data=dict(data, action="save", left_good=-200)).status_code == 422
     assert db.get_event(event.id).is_draft
     saved_response = client.post(path + "/draft", data=dict(data, action="save"))
     assert saved_response.status_code == 303
     assert saved_response.headers["location"] == path + "/draft?notice=draft"
     saved = db.get_event(event.id)
     assert saved.is_draft and saved.target_time_type == "sub_minute" and saved.formula.left_good == -11
+    actor = admin
+    assert "Опубликовать" in client.get(path + "/draft").text
     assert client.post(path + "/draft", data=data).headers["location"].endswith("?notice=published")
     assert db.get_event(event.id).status == EventStatus.AVAILABLE
     assert client.post(path + "/draft", data=data).status_code == 409
@@ -945,7 +949,7 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert 'registry-admin' in client.get(path).text
     assert 'href="/admin/support?status=closed"' in client.get(path).text
     assert 'registry-admin' in client.get('/admin/support?status=closed').text
-    assert 'Открытых обращений нет.' in client.get('/admin/support').text
+    assert 'Открытых заявок и обращений нет.' in client.get('/admin/support').text
     with database() as connection:
         assert connection.execute('SELECT closed_by, resolution FROM support_requests').fetchone() == (admin_id, resolution)
     monkeypatch.delenv('SUPPORT_TELEGRAM_BOT_TOKEN')
@@ -968,3 +972,113 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert f'href="{path}"' not in closed
     assert 'href="/admin/support?status=closed&amp;page=2"' in closed
     assert f'href="{path}"' in client.get('/admin/support?status=closed&page=2').text
+
+
+def test_event_moderation_workflow(database, admin_session, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    import httpx
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from pacemaker_registry import main, support
+    from pacemaker_registry.models import EventStatus
+
+    migrate.migrate()
+    with database() as connection:
+        captain_id, admin_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, yandex_login, is_admin)
+               VALUES ('1', 'captain', false), ('2', 'moderator', true) RETURNING id"""
+        )]
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    admin = auth.SignedInAccount(admin_id, 'moderator', None, is_admin=True)
+    actor = captain
+    monkeypatch.setattr(auth, 'request_account', lambda request: actor)
+    monkeypatch.setenv('SUPPORT_TELEGRAM_BOT_TOKEN', '123:fake-test-token')
+    monkeypatch.setenv('SUPPORT_TELEGRAM_CHAT_ID', '-100123456')
+    monkeypatch.setenv('SUPPORT_TELEGRAM_API_BASE_URL', 'https://pacersreg-test.workers.dev/')
+    telegram = Mock(side_effect=[httpx.ConnectTimeout('offline'), httpx.Response(200, json={'ok': True})])
+    monkeypatch.setattr(support.httpx, 'post', telegram)
+
+    result = sample(event_name='Соревнование для проверки')
+    saved = db.save_race_result(result, '00:50', captain)
+    event_id = saved.event.id
+    db.save_race_result(sample(athlete_name='Другой Участник'), '00:51', captain, event_id=event_id)
+    entry = db.get_event_results(saved.event)[0]
+    page = f'/events/{event_id}'
+    draft = page + '/draft'
+    inbox = '/admin/support'
+    payload = {'target_time_type': 'round', 'action': 'submit', **asdict(EventRatingConfig())}
+    screenshot = BytesIO()
+    Image.new('RGB', (800, 500), '#176f59').save(screenshot, format='PNG')
+    files = {'images': ('team.png', screenshot.getvalue(), 'image/png')}
+    client = TestClient(main.app, follow_redirects=False)
+
+    assert client.post(draft, data=dict(payload, action='publish')).status_code == 403
+    missing = client.post(draft, data=payload)
+    assert missing.status_code == 422 and 'хотя бы один скриншот' in missing.text
+    assert client.post(draft, data=payload, files={'images': ('bad.png', b'bad', 'image/png')}).status_code == 422
+    assert db.get_event(event_id).is_draft and telegram.call_count == 0
+
+    response = client.post(draft, data=payload, files=files)
+    assert response.status_code == 303 and response.headers['location'] == page + '?notice=submitted'
+    assert db.get_event(event_id).status == EventStatus.PENDING_REVIEW
+    assert 'На модерации' in client.get(page).text
+    assert result.event_name in client.get('/events?status=pending_review').text
+    assert client.post(draft, data=payload, files=files).status_code == 409
+    assert client.post(page + '/rating').status_code == 409
+    assert client.post(page + '/pace-rating').status_code == 409
+    assert client.post(f'/results/{entry.id}/target-time',
+                       data={'target_time': '00:49', 'previous_target_time': '00:50'}).status_code == 409
+    assert client.post(page + '/preview-result', data={'result_url': result.source_url}).status_code == 409
+    with pytest.raises(ValueError, match='после завершения модерации'):
+        db.save_race_result(sample(athlete_name='Лишний Результат'), '00:45', captain, event_id=event_id)
+
+    with database() as connection:
+        review_id, delivered = connection.execute('SELECT id, telegram_sent_at FROM event_moderation').fetchone()
+        assert delivered is None
+    review = f'{inbox}/moderation/{review_id}'
+    assert client.get(review).status_code == client.get(review + '/images/1').status_code == 403
+    assert client.post(review + '/decision', data={'action': 'approve'}).status_code == 403
+    actor = None
+    assert client.get(page).status_code == client.get(f'/results/{entry.id}').status_code == 404
+    assert result.event_name not in client.get('/events').text
+    assert db.load_registry(event_id=event_id).result_count == 0
+
+    actor = admin
+    assert f'href="{review}"' in client.get(inbox).text
+    detail = client.get(review)
+    assert detail.headers['cache-control'] == 'private, no-store'
+    assert 'Другой Участник' in detail.text and 'captain' in detail.text
+    attachment = client.get(review + '/images/1')
+    assert attachment.headers['cache-control'] == 'private, no-store'
+    assert Image.open(BytesIO(attachment.content)).format == 'WEBP'
+    assert client.post(review + '/notify').headers['location'].endswith('?delivery=sent')
+    assert telegram.call_count == 2
+    notification = telegram.call_args.kwargs['json']
+    assert notification['text'] == f'Соревнование на модерации №{review_id}'
+    assert notification['reply_markup']['inline_keyboard'][0][0]['url'] == 'https://pacersreg.ru' + review
+    with database() as connection:
+        assert connection.execute('SELECT telegram_sent_at IS NOT NULL FROM event_moderation').fetchone() == (True,)
+
+    assert client.post(review + '/decision', data={'action': 'reject'}).status_code == 422
+    reason = 'Проверьте список команды.'
+    assert client.post(review + '/decision', data={'action': 'reject', 'reason': reason}).status_code == 303
+    assert client.post(review + '/decision', data={'action': 'approve'}).status_code == 409
+    assert f'href="{review}"' in client.get(inbox + '?status=closed').text
+    assert 'moderator' in client.get(review).text
+    assert db.get_event(event_id).is_draft
+
+    actor = captain
+    assert reason in client.get(page).text
+    telegram.side_effect = None
+    telegram.return_value = httpx.Response(200, json={'ok': True})
+    assert client.post(draft, data=payload, files=files).status_code == 303
+    with database() as connection:
+        new_id, = connection.execute('SELECT id FROM event_moderation WHERE decided_at IS NULL').fetchone()
+    actor = admin
+    assert client.post(f'{inbox}/moderation/{new_id}/decision', data={'action': 'approve'}).status_code == 303
+    actor = None
+    assert 'Опубликовано' in client.get(page).text
+    assert db.load_registry(event_id=event_id).result_count == 2

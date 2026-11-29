@@ -30,15 +30,7 @@
         <input id="support-contact-value" name="contact" type="text" value="{{ contact }}" maxlength="254" required autocapitalize="none" spellcheck="false" placeholder="@username или name@example.com">
       </label>
     </div>
-    <div>
-      <label class="button draft-save support-file-picker">
-        <input type="file" name="images" accept="image/jpeg,image/png,image/webp" aria-describedby="support-file-hint" multiple>
-        <span>Прикрепить картинки</span>
-      </label>
-      <p class="event-note support-file-hint" id="support-file-hint">До {{ max_files }} файлов JPEG, PNG или WebP.</p>
-      <ul class="support-file-list" data-file-list aria-live="polite" hidden></ul>
-      <noscript><p class="event-note">Без JavaScript размер одного файла ограничен {{ max_upload // 1024 }} КБ.</p></noscript>
-    </div>
+    {% include '_image_upload.html' %}
     <p class="error-message" data-support-error role="alert" hidden></p>
     <button class="button button--primary" type="submit">Отправить обращение</button>
   </form>

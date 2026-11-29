@@ -85,6 +85,13 @@ def update_result_target_time(result_id: int, target_time: str, previous_target_
     """Change only the flag; refuse to overwrite a concurrently edited result."""
     target_time = normalize_target_time(target_time)
     with connect_database() as connection:
+        # Import, flag edits and submission share the event lock.
+        event = connection.execute(
+            """SELECT e.status FROM events e JOIN race_results rr ON rr.event_id = e.id
+               WHERE rr.id = %s FOR UPDATE OF e""", (result_id,),
+        ).fetchone()
+        if event is None or event[0] == EventStatus.PENDING_REVIEW:
+            return False
         return connection.execute(
             """UPDATE race_results SET target_time = %s
                WHERE id = %s AND target_time = %s RETURNING id""",
@@ -133,6 +140,7 @@ def check_database() -> None:
             LIMIT 0""")
         connection.execute("SELECT score, comment FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
+        connection.execute("SELECT m.approved, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
@@ -326,6 +334,8 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         event = _event_from_row(rows[0])
         if account is not None and not account.can_edit_event(event):
             raise EventAccessError(event)
+        if event.status == EventStatus.PENDING_REVIEW:
+            raise ValueError("Состав команды можно изменить после завершения модерации.")
 
         pacemaker_id = connection.execute(
             """INSERT INTO pacemakers (last_name, first_name) VALUES (%s, %s)
@@ -395,18 +405,22 @@ def get_event_by_source(source_event_id: str) -> RegistryEvent | None:
     return _event_from_row(rows[0]) if rows else None
 
 
-def get_draft_results(event: RegistryEvent):
+def get_event_results(event: RegistryEvent):
     with connect_database() as connection:
-        return _read_results(connection, ("e.id = %s", "e.status = 'draft'"), (event.id,),
-                             events={event.id: event}, include_drafts=True,
-                             order="rr.created_at ASC, rr.id ASC")
+        return _read_event_results(connection, event)
+
+
+def _read_event_results(connection, event: RegistryEvent):
+    return _read_results(connection, ("e.id = %s",), (event.id,),
+                         events={event.id: event}, include_drafts=True,
+                         order="rr.created_at ASC, rr.id ASC")
 
 
 def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
     visibility = ["e.status = 'available'"]
     parameters = ()
     if account is not None:
-        visibility.append("(e.status = 'draft' AND (%s OR e.captain_account_id = %s))")
+        visibility.append("(e.status IN ('draft', 'pending_review') AND (%s OR e.captain_account_id = %s))")
         parameters = (account.is_admin, account.id)
     conditions = ['(' + ' OR '.join(visibility) + ')']
     if status is not None:
@@ -426,24 +440,55 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
     for result in results:
         grouped[result.event.id].append(result)
     return tuple(replace(event, result_count=len(grouped[event.id]),
-                         team_rating=mean_rating(grouped[event.id]) if not event.is_draft else None,
+                         team_rating=mean_rating(grouped[event.id]) if event.is_public else None,
                          participant_count=len({result.pacemaker_id for result in grouped[event.id]}))
                  for event in events.values())
 
 
-def save_event_draft(event_id, account, target_time_type, *, publish, config, pace_config, splits_enabled):
+def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled, images=()):
+    status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
+              'submit': EventStatus.PENDING_REVIEW}[action]
+    if action == 'submit' and not images:
+        raise ValueError('Прикрепите скриншот списка пейсмейкеров.')
+
     with connect_database() as connection:
-        return connection.execute(
+        updated = connection.execute(
             """UPDATE events e SET target_time_type = %s, status = %s,
                       rating_config = %s, pace_rating_config = COALESCE(%s, pace_rating_config), splits_enabled = %s
-               WHERE id = %s AND status = 'draft' AND (%s OR captain_account_id = %s)
+               FROM accounts a
+               WHERE e.id = %s AND e.status = 'draft' AND a.id = %s
+               AND (a.is_admin OR (e.captain_account_id = a.id AND %s <> 'publish'))
                AND EXISTS (SELECT 1 FROM race_results rr WHERE rr.event_id = e.id)
-               RETURNING id""",
-            (target_time_type, EventStatus.AVAILABLE if publish else EventStatus.DRAFT,
+               RETURNING COALESCE(NULLIF(a.yandex_login, ''), 'Аккаунт №' || a.id::text)""",
+            (target_time_type, status,
              Jsonb(asdict(config)) if config is not None else None,
              Jsonb(asdict(pace_config)) if pace_config is not None else None, splits_enabled,
-             event_id, account.is_admin, account.id),
-        ).fetchone() is not None
+             event_id, account.id, action),
+        ).fetchone()
+        if not updated:
+            return False, None
+        if action != 'submit':
+            return True, None
+        request_id, = connection.execute(
+            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login)
+               VALUES (%s, %s, %s) RETURNING id""",
+            (event_id, account.id, updated[0]),
+        ).fetchone()
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                'INSERT INTO event_moderation_images (request_id, position, image) VALUES (%s, %s, %s)',
+                [(request_id, i, image) for i, image in enumerate(images, 1)],
+            )
+        return True, request_id
+
+
+def get_rejection_reason(event_id):
+    with connect_database() as connection:
+        last = connection.execute(
+            'SELECT reason FROM event_moderation WHERE event_id = %s AND approved = false ORDER BY id DESC LIMIT 1',
+            (event_id,),
+        ).fetchone()
+    return last[0] if last else None
 
 
 def save_event_rating(event_id: int, config: EventRatingConfig) -> bool:

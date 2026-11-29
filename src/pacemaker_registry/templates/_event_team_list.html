@@ -1,0 +1,10 @@
+  <ul class="draft-results">
+    {% for entry in draft_results %}
+    <li>
+      <a href="/results/{{ entry.id }}">{{ entry.last_name }} {{ entry.first_name }}</a>
+      <span>{{ entry.card().distance_km }} км</span>
+      <span>Флаг <strong>{{ entry.target_time | flag_time }}</strong></span>
+      <span>Финиш <strong>{{ entry.chip_time }}</strong></span>
+    </li>
+    {% endfor %}
+  </ul>

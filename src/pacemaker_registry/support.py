@@ -20,6 +20,7 @@ from pacemaker_registry.profiles import normalize_social
 
 MAX_FILES = 5
 MAX_UPLOAD = 350 * 1024
+MAX_FORM_BYTES = 2 * 1024 * 1024
 MAX_STORED_IMAGE = 420 * 1024
 MAX_TEXT = 4000
 PAGE_SIZE = 25
@@ -58,6 +59,14 @@ def _prepare_image(data):
     raise ValueError('Не удалось уменьшить изображение. Выберите файл меньшего размера.')
 
 
+async def read_uploaded_images(form):
+    uploads = form.getlist('images')
+    if len(uploads) > MAX_FILES or not all(isinstance(file, UploadFile) for file in uploads):
+        raise ValueError('Выберите до пяти изображений.')
+    data = [await file.read(MAX_UPLOAD + 1) for file in uploads if file.filename]
+    return await run_in_threadpool(lambda: [_prepare_image(file) for file in data])
+
+
 def _save_request(body, kind, contact, images):
     with db.connect_database() as conn:
         request_id, = conn.execute(
@@ -83,15 +92,18 @@ def _telegram_settings():
     return None
 
 
-def _notify(request_id):
+def _notify(request_id, *, moderation=False):
     settings = _telegram_settings()
     if settings is None:
         return False
     token, chat_id, origin = settings
-    url = f'https://pacersreg.ru/admin/support/{request_id}'
+    table = 'event_moderation' if moderation else 'support_requests'
+    path = 'moderation/' if moderation else ''
+    url = f'https://pacersreg.ru/admin/support/{path}{request_id}'
+    message = 'Соревнование на модерации' if moderation else 'Новое обращение'
     try:
         with db.connect_database() as conn:
-            pending = conn.execute('SELECT telegram_sent_at FROM support_requests WHERE id = %s FOR UPDATE',
+            pending = conn.execute(f'SELECT telegram_sent_at FROM {table} WHERE id = %s FOR UPDATE',
                                    (request_id,)).fetchone()
             if pending is None or pending[0] is not None:
                 return pending is not None
@@ -99,14 +111,14 @@ def _notify(request_id):
                 f'{origin}/bot{token}/sendMessage',
                 json={
                     'chat_id': chat_id,
-                    'text': f'Новое обращение №{request_id}',
+                    'text': f'{message} №{request_id}',
                     'reply_markup': {'inline_keyboard': [[{'text': 'Открыть в реестре', 'url': url}]]},
                 },
                 timeout=3,
             )
             if not response.is_success or response.json().get('ok') is not True:
                 return False
-            conn.execute('UPDATE support_requests SET telegram_sent_at = now() WHERE id = %s', (request_id,))
+            conn.execute(f'UPDATE {table} SET telegram_sent_at = now() WHERE id = %s', (request_id,))
     except (httpx.HTTPError, ValueError, AttributeError, PsycopgError, RuntimeError):
         # The inquiry is already committed. HTTP exceptions may contain the bot token.
         return False
@@ -154,7 +166,7 @@ def create_support_router(templates):
         body, kind, contact = '', 'telegram', ''
         code = 422
         try:
-            if int(request.headers.get('content-length', '0')) > 2 * 1024 * 1024:
+            if int(request.headers.get('content-length', '0')) > MAX_FORM_BYTES:
                 raise ValueError('Вложения слишком большие. Откройте форму в браузере со сжатием изображений.')
             async with request.form(max_files=MAX_FILES, max_fields=3, max_part_size=MAX_TEXT * 4) as form:
                 body = str(form.get('body', '')).strip()
@@ -163,11 +175,7 @@ def create_support_router(templates):
                 if not 1 <= len(body) <= MAX_TEXT or '\x00' in body:
                     raise ValueError(f'Опишите вопрос или проблему. Максимум {MAX_TEXT} символов.')
                 normalized = _contact(kind, contact)
-                uploads = form.getlist('images')
-                if not all(isinstance(file, UploadFile) for file in uploads):
-                    raise ValueError('Выберите до пяти изображений.')
-                data = [await file.read(MAX_UPLOAD + 1) for file in uploads if file.filename]
-            images = await run_in_threadpool(lambda: [_prepare_image(file) for file in data])
+                images = await read_uploaded_images(form)
             request_id = await run_in_threadpool(_save_request, body, kind, normalized, images)
         except StarletteHTTPException as failure:
             if failure.status_code != 400:
@@ -189,10 +197,15 @@ def create_support_router(templates):
         _require_admin(auth.require_account(request))
         with db.connect_database() as conn, conn.cursor(row_factory=dict_row) as cursor:
             entries = cursor.execute(
-                """SELECT id, left(body, 180) AS excerpt, created_at, closed_at, closed_by_login
+                """SELECT id, left(body, 180) AS excerpt, created_at, closed_at, closed_by_login,
+                          'support' AS kind, NULL::boolean AS approved
                    FROM support_requests WHERE (closed_at IS NOT NULL) = %s
-                   ORDER BY id DESC LIMIT %s OFFSET %s""",
-                (status == 'closed', PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
+                   UNION ALL
+                   SELECT m.id, e.name, m.created_at, m.decided_at, m.decided_by_login, 'moderation', m.approved
+                   FROM event_moderation m JOIN events e ON e.id = m.event_id
+                   WHERE (m.decided_at IS NOT NULL) = %s
+                   ORDER BY created_at DESC, id DESC, kind LIMIT %s OFFSET %s""",
+                (status == 'closed', status == 'closed', PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
             ).fetchall()
         return templates.TemplateResponse(request=request, name='support_inbox.html', headers=PRIVATE,
             context={'entries': entries[:PAGE_SIZE], 'status': status, 'page': page,

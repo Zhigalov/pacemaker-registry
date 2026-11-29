@@ -38,7 +38,7 @@
           </div>
           <a class="button site-account" href="/account/profile">Мой профиль</a>
           {% if signed_in_account.is_admin %}
-          <a class="button site-account" href="/admin/support">Обращения</a>
+          <a class="button site-account" href="/admin/support">Входящие</a>
           <a class="button site-account" href="/admin/roles">Управление ролями</a>
           {% endif %}
           <form method="post" action="/auth/logout">

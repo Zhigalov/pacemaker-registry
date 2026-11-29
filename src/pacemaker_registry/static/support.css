@@ -62,3 +62,8 @@
   .support-entries a > .event-status { grid-row: 1; grid-column: 2; }
   .support-entries a > .support-date { grid-column: 1 / -1; }
 }
+.moderation-proof .event-note { margin: .4rem 0 .7rem; }
+.moderation-proof [hidden] { display: none; }
+.moderation-decision { display: grid; gap: .8rem; justify-items: start; }
+.moderation-decision details { width: 100%; }
+.moderation-decision .support-form { margin-top: .65rem; }

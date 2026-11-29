@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from psycopg import Error as PsycopgError
 
 from pacemaker_registry import auth
@@ -26,7 +27,8 @@ from pacemaker_registry.db import (
     update_result_target_time,
     check_database,
     get_event_by_source,
-    get_draft_results,
+    get_event_results,
+    get_rejection_reason,
     save_event_draft,
     EventAccessError,
     load_registry,
@@ -93,7 +95,8 @@ templates.env.filters["avatar_url"] = avatar_url
 templates.env.filters["flag_time"] = format_target_time
 
 from pacemaker_registry.admin import create_admin_router
-from pacemaker_registry.support import create_support_router
+from pacemaker_registry import support
+from pacemaker_registry.moderation import create_moderation_router
 from pacemaker_registry.profile_routes import create_profile_router
 from pacemaker_registry.profile_linking import create_profile_link_router
 app.include_router(create_profile_router(templates))
@@ -102,7 +105,8 @@ from pacemaker_registry.reviews import router as reviews_router
 app.include_router(reviews_router)
 app.include_router(auth.router)
 app.include_router(create_admin_router(templates))
-app.include_router(create_support_router(templates))
+app.include_router(support.create_support_router(templates))
+app.include_router(create_moderation_router(templates))
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -145,7 +149,7 @@ def _load_event_or_404(request: Request, event_id: int):
         event = get_event(event_id)
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить соревнование. Попробуйте позже.") from error
-    if event is None or (event.is_draft and not _can_edit_event(request, event)):
+    if event is None or (not event.is_public and not _can_edit_event(request, event)):
         raise HTTPException(404, "Соревнование не найдено.")
     return event
 
@@ -164,13 +168,16 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False):
     try:
-        draft_results = get_draft_results(event) if event.is_draft and not draft_settings else ()
+        draft_results = get_event_results(event) if not event.is_public and not draft_settings else ()
+        rejection_reason = get_rejection_reason(event.id) if event.is_draft else None
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результаты черновика.") from error
     return templates.TemplateResponse(
         request=request, name="event.html",
         context={
-            "event": event, "can_edit_event": _can_edit_event(request, event), "draft_results": draft_results,
+            "event": event, "can_edit_event": event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, event),
+            "draft_results": draft_results, "rejection_reason": rejection_reason,
+            "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD,
             "values": values if values is not None else asdict(event.formula),
             "defaults": asdict(default_event_rating(event.target_time_type)),
             "pace_values": pace_values if pace_values is not None else asdict(event.pace_formula),
@@ -215,7 +222,7 @@ def events_page(request: Request, status: EventStatus | Literal["all"] = "all"):
 
 @app.get("/events/{event_id}", response_class=HTMLResponse)
 def event_page(request: Request, event_id: int, saved: bool = False,
-               notice: Literal["added", "duplicate", "draft", "published"] | None = None):
+               notice: Literal["added", "duplicate", "draft", "submitted", "published"] | None = None):
     return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
 
 
@@ -228,34 +235,47 @@ def draft_settings_page(request: Request, event_id: int, notice: Literal["draft"
 
 
 @app.post("/events/{event_id}/draft")
-async def update_draft(
-    request: Request, event_id: int,
-    action: Annotated[Literal["save", "publish"], Form()],
-    target_time_type: Annotated[Literal["sub_minute", "round"] | None, Form()] = None,
-):
+async def update_draft(request: Request, event_id: int):
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
     if not event.is_draft:
-        raise HTTPException(409, "Соревнование уже опубликовано.")
-    fields = await request.form()
-    values = {key: fields.get(key, "") for key in asdict(event.formula)}
-    enabled = fields.get("splits_enabled") == "true"
-    pace_values = {key: fields.get(key, "") for key in asdict(event.pace_formula)} if enabled else None
-    error = None
-    publish = action == "publish"
+        raise HTTPException(409, "Редактировать можно только черновик.")
+    values = pace_values = enabled = target_time_type = error = None
     try:
-        if publish and target_time_type is None:
-            raise ValueError("Выберите тип времени на флаге перед публикацией.")
+        if int(request.headers.get("content-length", "0")) > support.MAX_FORM_BYTES:
+            raise ValueError("Скриншоты слишком большие. Уменьшите их и попробуйте ещё раз.")
+        async with request.form(max_files=support.MAX_FILES, max_fields=24, max_part_size=4096) as fields:
+            action = fields.get("action")
+            if action not in ("save", "publish", "submit"):
+                raise ValueError("Выберите действие.")
+            if (action == "publish" and not account.is_admin) or (action == "submit" and account.is_admin):
+                raise HTTPException(403, "Это действие недоступно.")
+            values = {key: str(fields.get(key, "")) for key in asdict(event.formula)}
+            enabled = fields.get("splits_enabled") == "true"
+            pace_values = {key: str(fields.get(key, "")) for key in asdict(event.pace_formula)} if enabled else None
+            selected_type = fields.get("target_time_type") or None
+            if selected_type not in (None, "sub_minute", "round"):
+                raise ValueError("Некорректный тип времени на флаге.")
+            target_time_type = selected_type
+            if action != "save" and target_time_type is None:
+                raise ValueError("Выберите тип времени на флаге.")
+            images = await support.read_uploaded_images(fields) if action == "submit" else ()
+            if action == "submit" and not images:
+                raise ValueError("Приложите хотя бы один скриншот со списком пейсмейкеров.")
         config = parse_event_rating(values)
         # Keep a default formula dynamic when only the flag type changed.
         if config == default_event_rating(target_time_type) or (event.rating_config is None and config == event.formula):
             config = None
         pace_config = parse_pace_rating(pace_values) if enabled else None
-        updated = await run_in_threadpool(
+        updated, review_id = await run_in_threadpool(
             save_event_draft, event.id, account, target_time_type,
-            publish=publish, config=config, pace_config=pace_config, splits_enabled=enabled,
+            action=action, config=config, pace_config=pace_config, splits_enabled=enabled, images=images,
         )
+    except StarletteHTTPException as exception:
+        if exception.status_code != 400:
+            raise
+        error, status_code = "Не удалось прочитать форму. Проверьте количество и размер скриншотов.", 422
     except ValueError as exception:
         error, status_code = str(exception), 422
     except (PsycopgError, RuntimeError):
@@ -266,7 +286,10 @@ async def update_draft(
                                        draft_settings=True, status_code=status_code)
     if not updated:
         raise HTTPException(409, "Черновик уже изменён. Обновите страницу.")
-    location = f"/events/{event_id}?notice=published" if publish else f"/events/{event_id}/draft?notice=draft"
+    if review_id is not None:
+        await run_in_threadpool(support._notify, review_id, moderation=True)
+        return RedirectResponse(f"/events/{event_id}?notice=submitted", status_code=303)
+    location = f"/events/{event_id}?notice=published" if action == "publish" else f"/events/{event_id}/draft?notice=draft"
     return RedirectResponse(location, status_code=303)
 
 
@@ -275,7 +298,7 @@ async def update_event_rating(request: Request, event_id: int):
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
-    if event.is_draft:
+    if not event.is_public:
         raise HTTPException(409, "Сохраните формулу на странице черновика.")
     form = await request.form()
     values = dict(form)
@@ -301,7 +324,7 @@ async def update_event_pace_rating(request: Request, event_id: int):
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
-    if event.is_draft:
+    if not event.is_public:
         raise HTTPException(409, "Сохраните настройки на странице черновика.")
     values = dict(await request.form())
     submitted = values.pop("splits_enabled", None)
@@ -330,7 +353,7 @@ def _load_result_or_404(request: Request, result_id: int):
         details = get_result_details(result_id)
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результат. Попробуйте позже.") from error
-    if details is None or (details.event.is_draft and not _can_edit_event(request, details.event)):
+    if details is None or (not details.event.is_public and not _can_edit_event(request, details.event)):
         raise HTTPException(404, "Результат не найден.")
     return details
 
@@ -342,11 +365,11 @@ def _result_response(request, details, filters, *,
         request=request, name="result.html",
         context={
             "details": details, "result": details.result, "event": details.event,
-            "can_edit_event": _can_edit_event(request, details.event),
+            "can_edit_event": details.event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, details.event),
             "source_url": source_url, "source_event_url": source_event_url,
             "finish_config": asdict(details.event.formula),
             "pace_config": asdict(details.event.pace_formula),
-            "back_url": f"/events/{details.event.id}#team" if details.event.is_draft else filters.url(), "filters": filters,
+            "back_url": f"/events/{details.event.id}#team" if not details.event.is_public else filters.url(), "filters": filters,
             "edit_url": filters.url(f"/results/{details.result.id}/target-time"),
             "target_time_value": details.result.target_time_display if target_time is None else target_time,
             "error": error, "saved": saved,
@@ -376,6 +399,8 @@ def edit_result_target_time(
     account = auth.require_write(request)
     details = _load_result_or_404(request, result_id)
     _require_event_editor(account, details.event)
+    if details.event.status == EventStatus.PENDING_REVIEW:
+        raise HTTPException(409, "Результат на модерации.")
     target_time = target_time.strip()
     try:
         target_time = normalize_target_time(target_time, minutes_seconds=target_time_format == "duration")
@@ -426,9 +451,11 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
                 raise ValueError("Результат относится к другому соревнованию.")
             event = draft or await run_in_threadpool(get_event_by_source, result.source_event_id)
             if event and not _can_edit_event(request, event):
-                message = "Соревнование недоступно для добавления." if event.is_draft else "Добавить результат может капитан или администратор."
+                message = "Добавить результат может капитан или администратор." if event.is_public else "Соревнование недоступно для добавления."
                 return _add_response(request, result_url=result_url, error=message,
-                                     event=None if event.is_draft else event, status_code=403)
+                                     event=event if event.is_public else None, status_code=403)
+            if event and event.status == EventStatus.PENDING_REVIEW:
+                raise ValueError("Соревнование на модерации. Добавление результатов пока недоступно.")
             if event and event.target_time_type:
                 result = replace(result, target_time=guess_target_time(result.chip_time, event.target_time_type))
         except (InvalidResultUrl, ValueError) as exception:
@@ -463,7 +490,7 @@ async def preview_draft_result(
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
     if not event.is_draft:
-        raise HTTPException(409, "Соревнование уже опубликовано. Добавьте результат через форму импорта.")
+        raise HTTPException(409, "Добавлять результаты на этой странице можно только в черновик.")
     return await _preview_result(request, result_url, draft=event)
 
 
@@ -485,7 +512,7 @@ async def save_result(
         result = await load_race_result(result_url)
         saved = await run_in_threadpool(save_race_result, result, target_time, account, event_id=event_id)
     except EventAccessError as exception:
-        if exception.event.is_draft:
+        if not exception.event.is_public:
             raise HTTPException(404, "Соревнование не найдено.") from None
         event = exception.event
         error, status_code = "Добавить результат может капитан или администратор.", 403
