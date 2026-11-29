@@ -26,6 +26,10 @@
 .support-file-hint { margin: .35rem 0 0; }
 .support-file-list { margin: .35rem 0 0; padding-left: 1.15rem; overflow-wrap: anywhere; font-size: .85rem; }
 .support-form [hidden] { display: none; }
+.support-tabs { display: inline-flex; gap: .25rem; margin-bottom: .85rem; padding: .25rem; border: 1px solid #dce6e2; border-radius: .7rem; background: #fff; }
+.support-shell .support-tabs a { padding: .5rem .75rem; border-radius: .45rem; color: #52635c; font-size: .9rem; font-weight: 650; text-decoration: none; }
+.support-shell .support-tabs a:hover { background: #f0f5f3; color: #176f59; }
+.support-shell .support-tabs a[aria-current] { background: #e4f1eb; color: #17634f; }
 .support-entries, .support-attachments { margin: 0; padding: 0; list-style: none; }
 .support-entries { display: grid; gap: .55rem; }
 .support-entries a {

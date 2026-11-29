@@ -3,7 +3,7 @@ from io import BytesIO
 import os
 import re
 from threading import Semaphore
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Path, Query, Request
@@ -184,16 +184,19 @@ def create_support_router(templates):
                              error=error, status_code=code)
 
     @router.get('/admin/support')
-    def inbox(request: Request, page: Annotated[int, Query(ge=1, le=100_000)] = 1):
+    def inbox(request: Request, status: Literal['open', 'closed'] = 'open',
+              page: Annotated[int, Query(ge=1, le=100_000)] = 1):
         _require_admin(auth.require_account(request))
         with db.connect_database() as conn, conn.cursor(row_factory=dict_row) as cursor:
             entries = cursor.execute(
                 """SELECT id, left(body, 180) AS excerpt, created_at, closed_at, closed_by_login
-                   FROM support_requests ORDER BY (closed_at IS NOT NULL), id DESC LIMIT %s OFFSET %s""",
-                (PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
+                   FROM support_requests WHERE (closed_at IS NOT NULL) = %s
+                   ORDER BY id DESC LIMIT %s OFFSET %s""",
+                (status == 'closed', PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
             ).fetchall()
         return templates.TemplateResponse(request=request, name='support_inbox.html', headers=PRIVATE,
-            context={'entries': entries[:PAGE_SIZE], 'page': page, 'has_next': len(entries) > PAGE_SIZE})
+            context={'entries': entries[:PAGE_SIZE], 'status': status, 'page': page,
+                     'has_next': len(entries) > PAGE_SIZE})
 
     @router.get('/admin/support/{request_id}')
     def detail(request: Request, request_id: RequestId, delivery: Annotated[str | None, Query()] = None):

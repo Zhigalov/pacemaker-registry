@@ -942,7 +942,10 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert client.post(path + '/close', data={'resolution': resolution}, headers=origin).status_code == 303
     assert client.post(path + '/close', data={'resolution': 'Повторное закрытие'}, headers=origin).status_code == 409
     assert resolution in client.get(path).text
-    assert 'registry-admin' in client.get(path).text and 'registry-admin' in client.get('/admin/support').text
+    assert 'registry-admin' in client.get(path).text
+    assert 'href="/admin/support?status=closed"' in client.get(path).text
+    assert 'registry-admin' in client.get('/admin/support?status=closed').text
+    assert 'Открытых обращений нет.' in client.get('/admin/support').text
     with database() as connection:
         assert connection.execute('SELECT closed_by, resolution FROM support_requests').fetchone() == (admin_id, resolution)
     monkeypatch.delenv('SUPPORT_TELEGRAM_BOT_TOKEN')
@@ -950,3 +953,18 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
         'body': 'Сообщение без вложений', 'contact_kind': 'email', 'contact': 'runner@example.org',
     }, headers=origin)
     assert no_attachments.status_code == 303
+    entry_path = '/admin/support/' + no_attachments.headers['location'].split('=')[1]
+    assert f'href="{entry_path}"' in client.get('/admin/support').text
+    assert f'href="{entry_path}"' not in client.get('/admin/support?status=closed').text
+
+    monkeypatch.setattr(support, 'PAGE_SIZE', 1)
+    with database() as connection:
+        connection.execute(
+            """INSERT INTO support_requests (body, contact_kind, contact, closed_at, closed_by, closed_by_login, resolution)
+               VALUES ('Другое закрытое обращение', 'email', 'other@example.org', now(), %s, 'registry-admin', 'Готово')""",
+            (admin_id,),
+        )
+    closed = client.get('/admin/support?status=closed').text
+    assert f'href="{path}"' not in closed
+    assert 'href="/admin/support?status=closed&amp;page=2"' in closed
+    assert f'href="{path}"' in client.get('/admin/support?status=closed&page=2').text

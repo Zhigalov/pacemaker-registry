@@ -5,7 +5,7 @@
 {% block content %}
 <section class="support-shell" aria-labelledby="request-title">
   <header class="event-heading">
-    <a class="quiet-link" href="/admin/support">← Все обращения</a>
+    <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.closed_at else 'open' }}">← К обращениям</a>
     <div class="event-title-row">
       <h1 id="request-title">Обращение №{{ entry.id }}</h1>
       <span class="event-status{% if not entry.closed_at %} event-status--draft{% endif %}">{{ 'Закрыто' if entry.closed_at else 'Открыто' }}</span>
