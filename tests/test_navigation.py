@@ -23,7 +23,7 @@ def test_shared_navigation_has_logo_and_one_active_section(path, active):
     assert '>Соревнования</a>' in html
 
 
-def test_about_page_has_formula_anchor_and_worked_examples():
+def test_about_page_has_collapsed_sections_and_worked_examples():
     from fastapi.testclient import TestClient
 
     from pacemaker_registry.main import app
@@ -31,11 +31,15 @@ def test_about_page_has_formula_anchor_and_worked_examples():
 
     response = TestClient(app).get('/about')
     assert response.status_code == 200
-    assert 'id="rating-formulas"' in response.text
+    sections = ('registry-purpose', 'rating-formulas', 'add-event', 'link-profile', 'tips', 'questions')
+    assert response.text.count('<details ') == len(sections)
+    for section in sections:
+        assert f'<details id="{section}" class="rating-methodology">' in response.text
+    assert 'href="/support">Открыть форму обращения' in response.text
     assert 'href="/about" aria-current="page"' in response.text
     for key, (label, _) in RANKING_FORMULAS.items():
         assert f'<h3>{label}</h3>' in response.text
-        assert f'href="/?formula={key}"' in response.text
+        assert f'id="{key}"' in response.text
     assert '9,750' in response.text
     assert response.text.count('Сильная сторона') == 6
     assert response.text.count('Слабая сторона') == 6
