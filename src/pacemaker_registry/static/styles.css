@@ -1507,7 +1507,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   background: #fff;
   font-weight: 700;
 }
-.draft-steps .draft-step--complete::after { background: #72a995; }
+.draft-steps li.draft-step--complete::after { background: #72a995; }
 .draft-step--complete .draft-step-number { background: #dceee5; border-color: #b9d8ca; color: #176f59; }
 .draft-steps li[aria-current] { color: #176f59; font-weight: 700; }
 .draft-steps li[aria-current] .draft-step-number { background: #176f59; border-color: #176f59; color: #fff; }
