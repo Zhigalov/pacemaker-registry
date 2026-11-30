@@ -21,7 +21,8 @@ body {
 a, button, input { -webkit-tap-highlight-color: transparent; }
 
 .app-shell {
-  width: min(100% - 2rem, 70rem);
+  width: calc(100% - 2rem);
+  max-width: 82rem;
   margin: 0 auto;
   padding-bottom: 4rem;
 }
@@ -205,8 +206,7 @@ h1 {
 
 .empty-state {
   display: flex;
-  max-width: 36rem;
-  margin: clamp(3rem, 8vw, 6rem) auto 0;
+  margin-top: clamp(3rem, 8vw, 6rem);
   align-items: center;
   flex-direction: column;
   padding: 0 1rem;
@@ -243,15 +243,12 @@ h1 {
   border-radius: 1.25rem;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 0.8rem 2.5rem rgba(30, 72, 62, 0.055);
-}
-
-.form-card {
-  max-width: 56rem;
-  margin: clamp(1.5rem, 5vw, 3.5rem) auto 0;
   padding: clamp(1.35rem, 4vw, 2.5rem);
 }
 
-.form-intro { max-width: 42rem; }
+.form-card { margin-top: clamp(1.5rem, 5vw, 3.5rem); }
+.result-card { margin-top: 1.25rem; }
+
 .form-card h1 { font-size: clamp(1.75rem, 4vw, 2.55rem); }
 
 .result-form {
@@ -333,12 +330,6 @@ input:focus { border-color: #278168; }
 
 @keyframes spin {
   to { transform: rotate(360deg); }
-}
-
-.result-card {
-  max-width: 56rem;
-  margin: 1.25rem auto 0;
-  padding: clamp(1.35rem, 4vw, 2.5rem);
 }
 
 .review-notice, .success-message {
@@ -546,10 +537,7 @@ tbody tr:hover { background: #fbfcfc; }
 
 
 @media (max-width: 42rem) {
-  .app-shell {
-    width: min(100% - 1.25rem, 70rem);
-    padding-bottom: 2.5rem;
-  }
+  .app-shell { padding-bottom: 2.5rem; }
 
   .quiet-link { font-size: 0.82rem; }
   .empty-state { margin-top: 3rem; }
@@ -626,10 +614,6 @@ tbody tr:hover { background: #fbfcfc; }
 
 @media (prefers-reduced-motion: reduce) {
   .button { transition: none; }
-}
-
-.app-shell--registry {
-  width: min(100% - 2rem, 82rem);
 }
 
 .visually-hidden {
@@ -1040,10 +1024,7 @@ tbody tr:hover { background: #fbfcfc; }
   white-space: nowrap;
 }
 
-.registry-load-error {
-  max-width: 42rem;
-  margin: 2rem auto 0;
-}
+.registry-load-error { margin-top: 2rem; }
 
 .rating-methodology {
   scroll-margin-top: 1rem;
@@ -1205,9 +1186,7 @@ tbody tr:hover { background: #fbfcfc; }
 
 
 @media (max-width: 48rem) {
-  .app-shell--registry {
-    width: min(100% - 1.25rem, 82rem);
-  }
+  .app-shell { width: calc(100% - 1.25rem); }
 
   .registry-columns {
     display: none;
@@ -1288,7 +1267,6 @@ a.event-preview-count:hover { background: #dbeee4; }
 a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .events-no-matches { padding: .75rem 0; }
 .event-zone label { margin-top: .8rem; }
-.event-shell { max-width: 1160px; }
 .event-heading { margin: 2rem 0; }
 .event-heading h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); line-height: 1.25; }
 .event-heading p { color: #52635c; }
@@ -1408,7 +1386,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   .result-scorecards small { font-size: .65rem; }
   .result-splits-table th, .result-splits-table td { padding: .6rem .35rem; font-size: .75rem; }
   .result-splits-table th { font-size: .6rem; letter-spacing: 0; }
-  .event-shell .site-header { flex-wrap: wrap; gap: 1rem; }
 }
 @media (max-width: 520px) {
   .event-preview { padding-inline: .7rem; }
@@ -1472,7 +1449,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .event-status-filter a { padding: .35rem .65rem; border-radius: .55rem; color: #52635c; font-size: .85rem; text-decoration: none; }
 .event-status-filter a[aria-current], .event-status-filter a:hover { background: #e4f1eb; color: #176f59; }
 .draft-team { scroll-margin-top: 1rem; }
-.draft-team + .result-card { max-width: none; }
 .draft-steps {
   display: grid;
   grid-auto-flow: column;

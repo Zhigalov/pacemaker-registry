@@ -7,10 +7,8 @@
 {% block before_main %}{% if result and not error %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
 {% block content %}
 <section class="form-card" aria-labelledby="page-title">
-  <div class="form-intro">
-    <h1 id="page-title">Добавить соревнование</h1>
-    <p>Начните со ссылки на результат одного пейсмейкера.</p>
-  </div>
+  <h1 id="page-title">Добавить соревнование</h1>
+  <p>Начните со ссылки на результат одного пейсмейкера.</p>
 
   {% with import_action='/add', embedded=false %}{% include '_import_form.html' %}{% endwith %}
   {% if event and not event.is_draft %}<p><a class="quiet-link" href="/events/{{ event.id }}">{{ event.name }} →</a></p>{% endif %}

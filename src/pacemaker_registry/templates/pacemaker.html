@@ -7,7 +7,6 @@
 <script src="{{ asset_url('profile.js') }}" defer></script>
 <script src="{{ asset_url('reviews.js') }}" defer></script>
 {% endblock %}
-{% block shell_class %}app-shell profile-shell{% endblock %}
 {% block content %}
 <nav class="profile-breadcrumb"><a href="{{ filters.formula_url('/') }}">← Рейтинг пейсмейкеров</a></nav>
 {% if saved %}<p class="success-message" role="status">Профиль сохранён.</p>{% endif %}

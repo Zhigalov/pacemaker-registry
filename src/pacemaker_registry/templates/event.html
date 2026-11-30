@@ -23,7 +23,6 @@
 </section>
 {% endmacro %}
 {% block before_main %}{% if notice == 'added' %}<span hidden data-analytics-goal="result_saved"></span>{% elif result %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
-{% block shell_class %}app-shell event-shell{% endblock %}
 {% block content %}
 <section class="event-heading">
   <p class="eyebrow"><a href="{{ '/events' if event.is_public else '/events?status=' ~ event.status.value }}">Соревнования</a>{% if can_edit_event and event.is_public %} / Настройки{% endif %}</p>

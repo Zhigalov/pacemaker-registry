@@ -1,6 +1,5 @@
 .profile-link {
-  max-width: 40rem;
-  margin: 1.5rem auto;
+  margin-block: 1.5rem;
   padding: clamp(1rem, 4vw, 1.75rem);
   border: 1px solid #dfe7e4;
   border-radius: 1rem;

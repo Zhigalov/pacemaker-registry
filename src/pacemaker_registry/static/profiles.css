@@ -35,7 +35,6 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: #176f59; backg
 .profile-results-grid .result-summary { width: 100%; }
 .profile-edit-heading { margin-bottom: 1.5rem; }
 .profile-edit-heading p { color: #52655d; }
-.profile-form { max-width: 48rem; }
 .profile-form-section { margin-bottom: 1rem; padding: 1.5rem; border: 1px solid #dce6e2; border-radius: 1rem; background: #fff; }
 .profile-form-section h2 { font-size: 1.1rem; margin: 0 0 1rem; }
 .profile-form label { font-size: .88rem; font-weight: 600; }
@@ -65,7 +64,6 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: #176f59; backg
 .profile-two-columns > label { min-width: 0; }
 
 /* The profile uses one compact identity row, then independent content panels. */
-.profile-shell { max-width: 74rem; margin-inline: auto; }
 .profile-intro { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: 1.1rem; padding: 1.25rem; border: 1px solid #dce6e2; border-radius: 1rem; background: #fff; }
 .profile-intro .profile-avatar { width: 5.5rem; height: 5.5rem; border-radius: 1rem; }
 .profile-identity { display: grid; justify-items: start; gap: .5rem; min-width: 0; position: relative; }
@@ -158,11 +156,11 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: #176f59; backg
 
 @media print {
   body:has(.profile-qr) { min-width: 0; min-height: 0; background: white; }
-  .profile-shell:has(.profile-qr) > :not(.profile-information),
+  .app-shell:has(.profile-qr) > :not(.profile-information),
   .profile-information:has(.profile-qr) > :not(.profile-contact-panel),
   .profile-contact-panel:has(.profile-qr) > :not(.profile-qr),
   .profile-qr button, .profile-qr h2 { display: none; }
-  .profile-shell:has(.profile-qr),
+  .app-shell:has(.profile-qr),
   .profile-information:has(.profile-qr),
   .profile-contact-panel:has(.profile-qr) {
     display: block;

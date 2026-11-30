@@ -12,7 +12,7 @@
   </head>
   <body>
     {% block before_main %}{% endblock %}
-    <main class="{% block shell_class %}app-shell{% endblock %}">
+    <main class="app-shell{% block page_class %}{% endblock %}">
       {% include '_navigation.html' %}
       {% block content %}{% endblock %}
     </main>
