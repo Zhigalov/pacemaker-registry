@@ -1,7 +1,5 @@
-{% extends "base.html" %}
-{% block analytics %}{% endblock %}
+{% extends "_admin_support_layout.html" %}
 {% block title %}Обращение №{{ entry.id }} — Реестр пейсмейкеров{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ asset_url('support.css') }}">{% endblock %}
 {% block content %}
 <section class="support-shell" aria-labelledby="request-title">
   <header class="event-heading">
