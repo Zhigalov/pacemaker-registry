@@ -130,7 +130,7 @@ def check_database() -> None:
         connection.execute("""SELECT rr.id, e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
-            p.account_id, e.captain_account_id, e.status
+            p.account_id, e.captain_account_id, e.status, e.held_on, e.city
             FROM race_results AS rr
             JOIN events AS e ON e.id = rr.event_id
             JOIN pacemakers AS p ON p.id = rr.pacemaker_id
@@ -402,11 +402,13 @@ def _event_from_row(row: dict) -> RegistryEvent:
         pace_rating_config=parse_pace_rating(row['pace_rating_config']) if row['pace_rating_config'] is not None else None,
         captain_account_id=row.get('captain_account_id'), splits_enabled=row['splits_enabled'],
         status=EventStatus(row.get('status', EventStatus.AVAILABLE)), source_event_id=row.get('source_event_id', ''),
+        held_on=row.get('held_on'), added_on=row.get('added_on'), city=row.get('city'),
     )
 
 
 EVENT_FIELDS = """e.id, e.name, e.target_time_type, e.rating_config, e.pace_rating_config,
-                  e.splits_enabled, e.captain_account_id, e.status, e.source_event_id"""
+                  e.splits_enabled, e.captain_account_id, e.status, e.source_event_id, e.held_on, e.city,
+                  (e.created_at AT TIME ZONE 'Europe/Moscow')::date AS added_on"""
 
 
 def get_event(event_id: int) -> RegistryEvent | None:

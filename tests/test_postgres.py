@@ -1,6 +1,7 @@
 """Opt-in integration tests against a disposable LOCAL PostgreSQL database only."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
+from datetime import date
 import os
 import re
 from uuid import uuid4
@@ -68,11 +69,29 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0009_flag_time_seconds.sql', '0010_event_splits_enabled.sql', '0011_pacemaker_reviews.sql',
         '0012_reviews_without_event.sql', '0013_profile_donation_url.sql', '0014_event_status.sql', '0015_support_requests.sql',
         '0016_event_moderation.sql', '0017_event_moderation_body.sql', '0018_event_moderation_withdrawal.sql',
-        '0019_profile_preferred_distances.sql',
+        '0019_profile_preferred_distances.sql', '0020_event_dates_and_cities.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
     assert db.get_pacemaker_profile(pacer).preferred_distances == ()
+
+
+def test_event_metadata_backfill_and_added_date_fallback(database):
+    with database() as connection:
+        connection.execute((migrate.MIGRATIONS_DIR / '0001_baseline.sql').read_text())
+        connection.execute("""INSERT INTO events (source_event_id, name, created_at) VALUES
+            ('runc:moscow_marathon_10_km2026', 'Переименованный марафон', '2026-11-01T21:05Z'),
+            ('local', 'Старт без даты', '2026-11-01T21:05Z')""")
+    migrate.migrate()
+
+    events = {event.source_event_id: event for event in db.list_events()}
+    marathon = events['runc:moscow_marathon_10_km2026']
+    assert (marathon.event_date, marathon.city) == (date(2026, 9, 26), 'Москва')
+    assert marathon.added_on == date(2026, 11, 2)
+    unknown = events['local']
+    assert unknown.event_date == unknown.added_on == date(2026, 11, 2)
+    assert unknown.held_on is None
+    assert unknown.city is None
 
 
 def test_readiness_rejects_unmigrated_database_without_changing_it(database):

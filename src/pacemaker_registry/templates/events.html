@@ -10,6 +10,14 @@
   <div class="events-controls" data-events-controls hidden>
     <label class="visually-hidden" for="event-search">Поиск соревнований</label>
     <input id="event-search" type="search" placeholder="Поиск" autocomplete="off" aria-controls="events-list">
+    <span class="registry-filter-select">
+      <select id="event-city" name="city" aria-label="Город" aria-controls="events-list">
+        <option value="">Все города</option>
+        {% for city in cities %}<option value="{{ city }}">{{ city }}</option>{% endfor %}
+      </select>
+    </span>
+    <label class="events-date">С <input type="date" name="date_from" aria-label="Дата с" aria-controls="events-list"></label>
+    <label class="events-date">По <input type="date" name="date_to" aria-label="Дата по" aria-controls="events-list"></label>
     <details class="events-sort" data-events-sort>
       <summary aria-controls="events-list"><span class="visually-hidden">Сортировка: </span><span data-sort-label>По баллу</span></summary>
       <div class="events-sort-options" role="group" aria-label="Порядок сортировки">
@@ -18,6 +26,7 @@
         <button type="button" data-sort-key="participants" aria-pressed="false">По числу участников</button>
       </div>
     </details>
+    <button class="button events-reset" type="button" data-events-reset hidden>Сбросить</button>
     <p class="visually-hidden" data-events-status role="status"></p>
   </div>
   {% endif %}
@@ -32,11 +41,15 @@
 <div class="events-list" id="events-list">
   {% for event in events %}
     {% set rating = '%.1f'|format(event.team_rating) if event.team_rating is not none else '' %}
-    <article class="event-preview" data-event-row data-participants="{{ event.participant_count }}" data-team-rating="{{ rating }}">
+    <article class="event-preview" data-event-row data-participants="{{ event.participant_count }}" data-team-rating="{{ rating }}" data-city="{{ event.city or '' }}">
       <header class="event-preview-heading">
         <div>
           <h2><a href="/events/{{ event.id }}" data-event-name>{{ event.name }}</a></h2>
           <p class="event-note event-preview-meta">
+            {% if event.event_date %}
+            <span>{% if not event.held_on %}Добавлено {% endif %}<time datetime="{{ event.event_date.isoformat() }}">{{ event.event_date.strftime('%d.%m.%Y') }}</time></span>
+            {% endif %}
+            {% if event.city %}<span>{{ event.city }}</span>{% endif %}
             <span class="event-status{% if not event.is_public %} event-status--draft{% endif %}">{{ event.status_label }}</span>
             {% if event.target_time_type == 'sub_minute' %}<span>Саб-минута</span>{% elif event.target_time_type == 'round' %}<span>Ровное время</span>{% endif %}
             <span>{% if event.splits_enabled %}Отсечки учитываются{% else %}Отсечки отключены{% endif %}</span>
@@ -67,5 +80,5 @@
     <p>{% if status == 'draft' %}У вас пока нет доступных черновиков.{% elif status == 'available' %}Пока нет опубликованных соревнований.{% else %}Пока нет соревнований.{% endif %}</p>
   {% endfor %}
 </div>
-{% if events %}<p class="event-note events-no-matches" data-events-empty hidden>По этому запросу соревнований нет.</p>{% endif %}
+{% if events %}<p class="event-note events-no-matches" data-events-empty hidden></p>{% endif %}
 {% endblock %}

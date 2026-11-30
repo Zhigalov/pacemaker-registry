@@ -1,5 +1,6 @@
 """Immutable view models, independent of SQL and HTTP."""
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 from typing import Any, TYPE_CHECKING
 from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, default_event_rating
@@ -134,6 +135,13 @@ class RegistryEvent:
     participant_count: int = 0
     status: EventStatus = EventStatus.AVAILABLE
     source_event_id: str = ''
+    held_on: date | None = None
+    added_on: date | None = None
+    city: str | None = None
+
+    @property
+    def event_date(self) -> date | None:
+        return self.held_on or self.added_on
 
     @property
     def is_draft(self) -> bool:
