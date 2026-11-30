@@ -68,9 +68,11 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0009_flag_time_seconds.sql', '0010_event_splits_enabled.sql', '0011_pacemaker_reviews.sql',
         '0012_reviews_without_event.sql', '0013_profile_donation_url.sql', '0014_event_status.sql', '0015_support_requests.sql',
         '0016_event_moderation.sql', '0017_event_moderation_body.sql', '0018_event_moderation_withdrawal.sql',
+        '0019_profile_preferred_distances.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
+    assert db.get_pacemaker_profile(pacer).preferred_distances == ()
 
 
 def test_readiness_rejects_unmigrated_database_without_changing_it(database):
@@ -234,21 +236,23 @@ def test_profile_save_conflict_and_reimport_preserve_fields(database):
     donation_url = 'https://pay.cloudtips.ru/p/1a2b3c4d'
     assert profile.donation_url is None
     assert db.save_pacemaker_profile(pacemaker_id, 0, 'Ведём вместе', contacts, ['pshp_graduate'], avatar,
-                                     donation_url=donation_url)
+                                     donation_url=donation_url, preferred_distances=['5', '21.1'])
     assert not db.save_pacemaker_profile(pacemaker_id, 0, 'Overwrite', [], [], None)
     assert save_published_result(sample(), '00:50')
     changed = db.get_pacemaker_profile(pacemaker_id)
     assert changed.about == 'Ведём вместе' and changed.contacts == tuple(contacts)
     assert changed.achievements == ('pshp_graduate',)
     assert changed.donation_url == donation_url
+    assert changed.preferred_distances == ('5', '21.1')
     assert changed.version == 1 and len(changed.results) == 2
     assert changed.avatar_key == db.load_registry().pacemakers[0].avatar_key == avatar
     assert db.get_result_details(changed.results[0].id).pacemaker_id == pacemaker_id
     assert changed.results[0].rating == db.get_result_details(changed.results[0].id).result.rating
     assert not db.get_pacemaker_profile(pacemaker_id, with_results=False).results
     assert db.save_pacemaker_profile(pacemaker_id, 1, changed.about, contacts, ['pshp_graduate'], avatar,
-                                     donation_url=None)
-    assert db.get_pacemaker_profile(pacemaker_id).donation_url is None
+                                     donation_url=None, preferred_distances=[])
+    cleared = db.get_pacemaker_profile(pacemaker_id)
+    assert cleared.donation_url is None and cleared.preferred_distances == ()
 
 
 def test_profile_details_lookup_reuse_unique_login_and_atomic_conflict(database):

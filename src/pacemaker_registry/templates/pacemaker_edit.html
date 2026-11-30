@@ -37,6 +37,15 @@
       </div>
       <datalist id="profile-cities">{% for name in choices.cities %}<option value="{{ name }}">{% endfor %}</datalist>
       <datalist id="profile-clubs">{% for name in choices.clubs %}<option value="{{ name }}">{% endfor %}</datalist>
+      <fieldset class="profile-distance-choices">
+        <legend>Предпочитаемые дистанции</legend>
+        {% for distance in profile_distances %}
+          <label class="profile-checkbox">
+            <input type="checkbox" name="preferred_distances" value="{{ distance }}"{% if distance in values.preferred_distances %} checked{% endif %}>
+            {{ distance|replace('.', ',') }} км
+          </label>
+        {% endfor %}
+      </fieldset>
       <label for="profile-about">О себе</label>
       <textarea id="profile-about" name="about" maxlength="5000" rows="6" placeholder="Расскажите о себе, своих регалиях и опыте пейсмейкера">{{ values.about }}</textarea>
       <p class="event-note">До 5000 символов. Имя берём из результатов забегов — здесь оно не редактируется.</p>
@@ -47,7 +56,7 @@
     <p class="event-note">Время, год и подтверждающая ссылка. Незаполненные дистанции скрыты.</p>
     <div class="profile-record-fields">
       <div class="profile-record-column-headings" aria-hidden="true"><span>Км</span><span>Время</span><span>Год</span><span>Результат или трек</span></div>
-      {% for distance in record_distances %}{% set record = values.personal_records.get(distance, {}) %}
+      {% for distance in profile_distances %}{% set record = values.personal_records.get(distance, {}) %}
         <div class="profile-record-edit-row" role="group" aria-label="Рекорд на {{ distance|replace('.', ',') }} км">
           <strong class="record-distance">{{ distance|replace('.', ',') }}<small> км</small></strong>
           <label><span class="visually-hidden">Время на {{ distance|replace('.', ',') }} км</span><input name="record_{{ distance }}_time" value="{{ record.get('time', '') }}" placeholder="ЧЧ:ММ:СС" maxlength="8"></label>

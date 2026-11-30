@@ -13,7 +13,7 @@ from pacemaker_registry.profile_qr import profile_qr_image
 from pacemaker_registry.reviews import list_reviews
 from pacemaker_registry.rating import RANKING_FORMULAS, mean_rating
 from pacemaker_registry.profiles import (
-    ACHIEVEMENTS, CONTACT_TYPES, RECORD_DISTANCES, contact_view,
+    ACHIEVEMENTS, CONTACT_TYPES, PROFILE_DISTANCES, contact_view,
     ProfileEdit, read_profile_form, profile_form_values,
 )
 
@@ -39,7 +39,7 @@ def _save(profile, values, photo, remove_photo):
         updated = db.save_pacemaker_profile(
             profile.id, values.profile_version, values.about, values.contacts, values.achievements, key,
             login=values.login, city=values.city, club=values.club, personal_records=values.personal_records,
-            donation_url=values.donation_url,
+            donation_url=values.donation_url, preferred_distances=values.preferred_distances,
         )
     except Exception:
         if new_key:
@@ -67,7 +67,7 @@ def create_profile_router(templates):
             context={'profile': profile, 'avatar_url': avatars.avatar_url(profile.avatar_key),
                      'values': profile_form_values(profile) if values is None else values, 'filters': filters,
                      'contact_types': CONTACT_TYPES,
-                     'achievement_types': ACHIEVEMENTS, 'record_distances': RECORD_DISTANCES,
+                     'achievement_types': ACHIEVEMENTS, 'profile_distances': PROFILE_DISTANCES,
                      'can_edit_achievements': auth.request_account(request).is_admin,
                      'choices': db.get_profile_choices(), 'error': error},
             status_code=status_code)
@@ -103,7 +103,7 @@ def create_profile_router(templates):
             'comment_removed': request.query_params.get('comment_removed') == 'true',
             'comment_edited': request.query_params.get('comment_edited') == 'true',
             'contacts': [contact_view(c) for c in profile.contacts], 'achievement_types': ACHIEVEMENTS,
-            'saved': saved, 'record_distances': RECORD_DISTANCES, 'filters': filters,
+            'saved': saved, 'profile_distances': PROFILE_DISTANCES, 'filters': filters,
             'can_edit_profile': account is not None and account.can_edit_profile(pacemaker_id),
         })
 

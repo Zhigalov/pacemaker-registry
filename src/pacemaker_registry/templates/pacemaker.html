@@ -31,6 +31,9 @@
       {% if profile.club %}<span class="profile-location"><span aria-hidden="true">◈</span> {{ profile.club }}</span>{% endif %}
     </div>
     {% endif %}
+    {% if profile.preferred_distances %}
+    <p class="profile-preferred-distances">Предпочитаемые дистанции · <strong>{{ profile.preferred_distances|join(' км, ')|replace('.', ',') }} км</strong></p>
+    {% endif %}
     {% if profile.login %}<a class="profile-public-link" href="{{ profile.public_path }}">pacersreg.ru{{ profile.public_path }}</a>{% endif %}
   </div>
   {% if profile.donation_url or can_edit_profile %}
@@ -47,7 +50,7 @@
     {% if profile.about %}<section class="profile-panel profile-about" aria-labelledby="about-title"><h2 id="about-title">О себе</h2><p>{{ profile.about }}</p></section>{% endif %}
     {% if profile.personal_records %}<section class="profile-panel profile-records" aria-labelledby="records-title">
       <h2 id="records-title">Личные рекорды</h2><div class="profile-record-grid">
-      {% for distance in record_distances %}{% set record = profile.personal_records.get(distance) %}{% if record %}
+      {% for distance in profile_distances %}{% set record = profile.personal_records.get(distance) %}{% if record %}
         <a class="profile-record" href="{{ record.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ distance|replace('.', ',') }} км: {{ record.time }}, {{ record.year }} год — открыть результат">
           <span>{{ distance|replace('.', ',') }} км <span aria-hidden="true">↗</span></span><strong>{{ record.time }}</strong><small>{{ record.year }}</small>
         </a>

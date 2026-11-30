@@ -62,6 +62,9 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: #176f59; backg
 .profile-details-fields > label { display: block; margin-top: 1rem; }
 .profile-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .profile-two-columns > label { min-width: 0; }
+.profile-distance-choices { display: flex; flex-wrap: wrap; gap: .45rem 1rem; min-width: 0; margin: 1rem 0 0; padding: 0; border: 0; }
+.profile-distance-choices legend { margin-bottom: .25rem; padding: 0; font-size: .88rem; font-weight: 600; }
+.profile-distance-choices label { min-height: 2rem; cursor: pointer; }
 
 /* The profile uses one compact identity row, then independent content panels. */
 .profile-intro { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: 1.1rem; padding: 1.25rem; border: 1px solid #dce6e2; border-radius: 1rem; background: #fff; }
@@ -75,6 +78,7 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: #176f59; backg
 .profile-actions .profile-support:not(:hover) { box-shadow: none; }
 #donation-hint a { color: #176f59; }
 .profile-location { color: #52655d; }
+.profile-preferred-distances { margin: 0; color: #52655d; font-size: .85rem; }
 .profile-public-link { color: #176f59; font-size: .8rem; overflow-wrap: anywhere; text-underline-offset: .18em; }
 .profile-achievements { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: 0; padding: 0; }
 .profile-achievements .achievement-badge { width: 2rem; height: 2rem; border-radius: .55rem; }

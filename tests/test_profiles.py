@@ -207,7 +207,7 @@ async def test_edit_ignores_tampered_name_and_saves_only_profile(monkeypatch, co
     assert response.status_code == 303
     save.assert_called_once_with(7, 0, 'Ведём вместе',
         [{'type': 'telegram', 'value': 'https://t.me/pacer_one'}], ['pshp_graduate'], None,
-        login=None, city='', club='', personal_records={}, donation_url=None)
+        login=None, city='', club='', personal_records={}, donation_url=None, preferred_distances=[])
     assert 'name="first_name"' not in edit.text and 'name="last_name"' not in edit.text
     assert 'Выбрать фото</label>' in edit.text
     assert 'Файл не выбран' in edit.text
@@ -347,7 +347,7 @@ async def test_public_login_and_details_edit_and_errors_preserve_fields(monkeypa
         saved = await client.post('/pacemakers/7/edit', data=data)
         assert saved.status_code == 303 and saved.headers['location'] == '/p/my_login?saved=true'
         assert save.call_args.kwargs == {'login': 'my_login', 'city': 'Новый город', 'club': 'Наш клуб',
-            'donation_url': None,
+            'donation_url': None, 'preferred_distances': [],
             'personal_records': {'5': {'time': '00:19:01', 'year': 2025, 'url': 'https://example.org/race'}}}
         invalid = await client.post('/pacemakers/7/edit', data=dict(data, login='no spaces allowed'))
         assert invalid.status_code == 422 and 'Наш клуб' in invalid.text and '19:01' in invalid.text
@@ -398,6 +398,40 @@ async def test_donation_link_profile_lifecycle(monkeypatch):
         assert current.donation_url == url
         assert (await client.post(edit, data={'profile_version': '2', 'donation_url': ''})).status_code == 303
         assert 'profile-support' not in (await client.get(public)).text
+
+
+@pytest.mark.anyio
+async def test_preferred_distances_can_be_selected_together_and_cleared(monkeypatch):
+    current = profile()
+    monkeypatch.setattr(db, 'get_pacemaker_profile', lambda *a, **k: current)
+
+    def save(*args, preferred_distances, **kwargs):
+        nonlocal current
+        assert args[1] == current.version
+        current = profile(version=current.version + 1, preferred_distances=tuple(preferred_distances))
+        return True
+
+    monkeypatch.setattr(db, 'save_pacemaker_profile', save)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        edit, public = '/pacemakers/7/edit', '/pacemakers/7'
+        empty = (await client.get(edit)).text
+        assert empty.count('name="preferred_distances"') == 4
+        assert 'name="preferred_distances" value="5" checked' not in empty
+        assert 'profile-preferred-distances' not in (await client.get(public)).text
+        invalid = await client.post(edit, data={'profile_version': '0', 'preferred_distances': ['10', '1000']})
+        assert invalid.status_code == 422
+        assert 'name="preferred_distances" value="10" checked' in invalid.text
+        assert current.preferred_distances == ()
+        selected = await client.post(edit, data={'profile_version': '0', 'preferred_distances': ['21.1', '5', '5']})
+        assert selected.status_code == 303
+        assert current.preferred_distances == ('5', '21.1')
+        filled = (await client.get(edit)).text
+        assert 'name="preferred_distances" value="5" checked' in filled
+        assert 'name="preferred_distances" value="21.1" checked' in filled
+        assert '<strong>5 км, 21,1 км</strong>' in (await client.get(public)).text
+        assert (await client.post(edit, data={'profile_version': '1'})).status_code == 303
+        assert current.preferred_distances == ()
+        assert 'profile-preferred-distances' not in (await client.get(public)).text
 
 
 @pytest.mark.anyio

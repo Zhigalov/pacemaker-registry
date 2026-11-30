@@ -166,6 +166,7 @@ def profile_form_values(profile) -> dict:
     return {'about': profile.about or '', 'login': profile.login or '',
             'city': profile.city or '', 'club': profile.club or '',
             'donation_url': profile.donation_url or '',
+            'preferred_distances': list(profile.preferred_distances),
             'personal_records': profile.personal_records or {}, 'contacts': rows,
             'achievements': list(profile.achievements), 'profile_version': profile.version}
 
@@ -189,7 +190,7 @@ def contact_input(contact: dict) -> str:
     return path.removeprefix('athletes/') if kind == 'strava' else path
 
 
-RECORD_DISTANCES = ('5', '10', '21.1', '42.2')
+PROFILE_DISTANCES = ('5', '10', '21.1', '42.2')
 
 
 def normalize_profile_login(value: str) -> str | None:
@@ -222,12 +223,16 @@ def normalize_profile_details(values: dict) -> dict:
         raise ValueError('Описание «О себе» — до 5000 символов.')
     clean['login'] = normalize_profile_login(clean['login'])
     clean['donation_url'] = normalize_donation_url(clean.get('donation_url', ''))
+    selected = set(values['preferred_distances'])
+    if selected.difference(PROFILE_DISTANCES):
+        raise ValueError('Выберите предпочитаемые дистанции из списка.')
+    clean['preferred_distances'] = [distance for distance in PROFILE_DISTANCES if distance in selected]
     for field, title in (('city', 'Город'), ('club', 'Беговой клуб')):
         clean[field] = ' '.join(clean[field].split())
         if len(clean[field]) > 120:
             raise ValueError(f'{title}: не больше 120 символов.')
     records = {}
-    for distance in RECORD_DISTANCES:
+    for distance in PROFILE_DISTANCES:
         record = values['personal_records'].get(distance, {})
         time, year, url = (str(record.get(k, '')).strip() for k in ('time', 'year', 'url'))
         if not any((time, year, url)):
@@ -275,6 +280,7 @@ class ProfileEdit:
     club: str = ''
     personal_records: dict | None = None
     donation_url: str | None = None
+    preferred_distances: list[str] | None = None
 
     @classmethod
     def validate(cls, values, profile, *, is_admin):
@@ -296,7 +302,8 @@ def read_profile_form(form, profile, *, is_admin):
     values.update(
         about=str(form.get('about', form.get('motto', ''))).strip(),
         personal_records={d: {k: str(form.get(f'record_{d}_{k}', '')).strip()
-                              for k in ('time', 'year', 'url')} for d in RECORD_DISTANCES},
+                              for k in ('time', 'year', 'url')} for d in PROFILE_DISTANCES},
+        preferred_distances=form.getlist('preferred_distances'),
         contacts=[{'type': str(kind), 'label': str(label), 'value': str(value)}
                   for kind, label, value in zip(types, labels, contacts)],
         achievements=(list(dict.fromkeys(str(c) for c in form.getlist('achievements')))

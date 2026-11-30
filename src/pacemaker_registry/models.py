@@ -99,6 +99,7 @@ class PacemakerProfile:
     rating: float | None = None
     rank: int | None = None
     donation_url: str | None = None
+    preferred_distances: tuple[str, ...] = ()
 
     @property
     def public_path(self) -> str:
