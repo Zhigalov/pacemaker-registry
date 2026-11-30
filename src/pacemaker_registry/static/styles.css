@@ -670,7 +670,7 @@ tbody tr:hover { background: #fbfcfc; }
 
 .registry-filter {
   display: grid;
-  grid-template-columns: minmax(10rem, 1.2fr) minmax(10rem, 1.4fr) minmax(7.5rem, 1fr) 7rem 9rem 12rem;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(7rem, .65fr) minmax(9rem, .7fr) minmax(12rem, 1fr);
   align-items: end;
   gap: 1rem;
 }
@@ -809,11 +809,12 @@ tbody tr:hover { background: #fbfcfc; }
 
 @media (max-width: 66rem) {
   .registry-filter { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .registry-filter-field--formula { grid-column: span 2; }
 }
 @media (max-width: 40rem) {
   .registry-toolbar { padding: .75rem; }
   .registry-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-  .registry-filter-field:is(.registry-filter-field--search, .registry-filter-field--event, .registry-filter-field--city, .registry-filter-field--formula) { grid-column: 1 / -1; }
+  .registry-filter-field:is(.registry-filter-field--event, .registry-filter-field--city, .registry-filter-field--formula) { grid-column: 1 / -1; }
   .registry-filter select { font-size: 1rem; }
   .filter-suggest input { font-size: 1rem; }
   .filter-hint { left: auto; right: 0; }
