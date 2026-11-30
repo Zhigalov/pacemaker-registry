@@ -173,6 +173,8 @@ class Registry:
     pacemaker_count: int = 0
     page: int = 1
     page_count: int = 1
+    cities: tuple[tuple[int, str], ...] = ()
+    selected_city_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

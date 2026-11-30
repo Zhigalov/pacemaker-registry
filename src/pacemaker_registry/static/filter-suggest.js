@@ -1,11 +1,9 @@
-(() => {
-  const widget = document.querySelector('[data-event-suggest]');
-  if (!widget) return;
-  const field = widget.parentElement;
+document.querySelectorAll('[data-filter-suggest]').forEach(field => {
+  const widget = field.querySelector('.filter-suggest');
   const select = field.querySelector('select');
   const input = widget.querySelector('input');
   const clear = widget.querySelector('button');
-  const popup = widget.querySelector('.event-suggest-popup');
+  const popup = widget.querySelector('.filter-suggest-popup');
   const list = widget.querySelector('[role="listbox"]');
   const empty = widget.querySelector('[role="status"]');
   const normalize = text => text.toLocaleLowerCase('ru').replaceAll('ё', 'е');
@@ -34,7 +32,7 @@
     matches = options.filter(option => words.every(word => option.search.includes(word)));
     list.replaceChildren(...matches.map(({ id, name }, index) => {
       const option = document.createElement('li');
-      option.id = `event-filter-option-${id}`;
+      option.id = `${list.id}-${id}`;
       option.dataset.index = index;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(id === select.value));
@@ -107,8 +105,8 @@
   });
   window.addEventListener('pageshow', close);
 
-  field.querySelector('[data-event-filter-label]').htmlFor = input.id;
-  field.querySelector('[data-event-filter-native]').hidden = true;
+  field.querySelector('label').htmlFor = input.id;
+  field.querySelector('[data-suggest-native]').hidden = true;
   widget.hidden = false;
   close();
-})();
+});

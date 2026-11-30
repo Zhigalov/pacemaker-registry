@@ -1189,3 +1189,54 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
         succeeded = revoke.result()
         assert approval.result() != succeeded
     assert db.get_event(event.id).status == (EventStatus.DRAFT if succeeded else EventStatus.AVAILABLE)
+
+
+def test_registry_city_filter_and_navigation(database, monkeypatch):
+    from decimal import Decimal
+    from functools import partial
+    from html import unescape
+
+    from fastapi.testclient import TestClient
+
+    from pacemaker_registry import main
+
+    migrate.migrate()
+    for name, event, distance in (
+        ('Иванов Андрей', 'local', '10'), ('Иванов Андрей', 'other', '21.1'),
+        ('Иванов Борис', 'local', '10'), ('Иванов Борис', 'other', '21.1'),
+        ('Иванов Виктор', 'local', '10'), ('Иванов Виктор', 'other', '21.1'),
+        ('Петров Фёдор', 'local', '10'), ('Иванов Глеб', 'local', '21.1'),
+    ):
+        assert save_published_result(sample(athlete_name=name, source_event_id=event, distance_km=distance), '00:50')
+    with database() as connection:
+        city_id, = connection.execute("SELECT id FROM cities WHERE name = 'Орёл'").fetchone()
+        connection.execute("UPDATE pacemakers SET city_id = %s WHERE first_name IN ('Андрей', 'Борис', 'Глеб')",
+                           (city_id,))
+        connection.execute("""UPDATE pacemakers SET city_id = (SELECT id FROM cities WHERE name = 'Москва')
+                              WHERE first_name = 'Виктор'""")
+    unfiltered = db.load_registry()
+    assert unfiltered.pacemaker_count == 5
+    assert (city_id, 'Орёл') in unfiltered.cities
+    local_event = db.get_event_by_source('local')
+    filters = dict(city_id=city_id, distance_km=Decimal('10'), min_events=2, search='Иванов')
+    selection = db.load_registry(local_event.id, **filters)
+    assert {p.full_name for p in selection.pacemakers} == {'Иванов Андрей', 'Иванов Борис'}
+    assert selection.selected_city_id == city_id and selection.result_count == 2
+    assert db.load_registry(city_id=2**63 - 1).pacemaker_count == 5
+    empty_city = next(i for i, name in unfiltered.cities if name == 'Казань')
+    assert db.load_registry(city_id=empty_city).pacemakers == ()
+
+    monkeypatch.setattr(main, 'load_registry', partial(db.load_registry, page_size=1))
+    monkeypatch.setattr(main, 'REGISTRY_PAGE_SIZE', 1)
+    client = TestClient(main.app)
+    response = client.get('/', params={'city_id': city_id, 'q': 'Иванов', 'event_id': local_event.id,
+                                       'formula': 'median', 'distance_km': '10', 'min_events': 2})
+    assert response.status_code == 200
+    assert f'<option value="{city_id}" selected>Орёл</option>' in response.text
+    next_url = unescape(re.search(r'href="([^"]+)" data-next-page', response.text).group(1))
+    for value in (f'city_id={city_id}', 'min_events=2', 'distance_km=10', 'formula=median'):
+        assert value in next_url
+    fragment = client.get(next_url + '&fragment=true')
+    assert fragment.status_code == 200
+    assert 'Иванов' in fragment.text and 'Виктор' not in fragment.text and 'Глеб' not in fragment.text
+    assert f'city_id={city_id}' in fragment.text

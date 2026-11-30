@@ -1,0 +1,20 @@
+{% macro suggest_filter(key, label, all_label, clear_label, empty_label, selected_id) %}
+<div class="registry-filter-field registry-filter-field--{{ key }}" data-filter-suggest>
+  <label for="{{ key }}-filter">{{ label }}</label>
+  <span class="registry-filter-select" data-suggest-native>
+    <select id="{{ key }}-filter" name="{{ key }}_id" data-registry-filter>
+      <option value="0"{% if selected_id is none %} selected{% endif %}>{{ all_label }}</option>
+      {{ caller() }}
+    </select>
+  </span>
+  <div class="filter-suggest" hidden>
+    <input id="{{ key }}-filter-search" type="text" role="combobox" placeholder="{{ all_label }}"
+           autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="{{ key }}-filter-options">
+    <button class="filter-suggest-clear" type="button" aria-label="{{ clear_label }}" hidden>×</button>
+    <div class="filter-suggest-popup" hidden>
+      <ul id="{{ key }}-filter-options" role="listbox" aria-label="{{ all_label }}"></ul>
+      <p class="filter-suggest-empty" role="status" hidden>{{ empty_label }}</p>
+    </div>
+  </div>
+</div>
+{% endmacro %}

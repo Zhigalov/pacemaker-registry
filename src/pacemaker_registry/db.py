@@ -172,10 +172,14 @@ def get_pacemaker_profile(pacemaker_id: int, *,
                             rating=pacemaker_rating(results, rating_formula), rank=rank)
 
 
+def _city_options(connection):
+    return tuple(connection.execute('SELECT id, name FROM cities ORDER BY name, id').fetchall())
+
+
 def get_profile_choices() -> dict:
     with connect_database() as connection:
-        return {key: [r[0] for r in connection.execute(f'SELECT name FROM {table} ORDER BY name').fetchall()]
-                for key, table in (('cities', 'cities'), ('clubs', 'running_clubs'))}
+        return {'cities': [name for _, name in _city_options(connection)],
+                'clubs': [name for name, in connection.execute('SELECT name FROM running_clubs ORDER BY name')]}
 
 
 def find_pacemaker_login(login: str) -> int | None:
@@ -241,6 +245,8 @@ def load_registry(
     page: int | None = None,
     page_size: int = REGISTRY_PAGE_SIZE,
     rating_formula=mean_rating,
+    *,
+    city_id: int | None = None,
 ) -> Registry:
     with connect_database() as connection:
         # All queries must see the same results and formulas during concurrent saves.
@@ -267,6 +273,8 @@ def load_registry(
             """SELECT DISTINCT rr.distance_km FROM race_results rr JOIN events e ON e.id = rr.event_id
                WHERE e.status = 'available' ORDER BY rr.distance_km""").fetchall())
         selected_distance = format(distance_km.normalize(), 'f') if distance_km else None
+        cities = _city_options(connection)
+        selected_city_id = city_id if any(cid == city_id for cid, _ in cities) else None
 
         conditions, parameters = ["history.total_result_count >= %s"], (min_events,)
         if selected_event_id is not None:
@@ -275,6 +283,9 @@ def load_registry(
         if distance_km:
             conditions.append('rr.distance_km = %s')
             parameters += (distance_km,)
+        if selected_city_id is not None:
+            conditions.append('p.city_id = %s')
+            parameters += (selected_city_id,)
         search = ' '.join(search.split())
         if search:
             names = _read_rows(connection, 'SELECT id, last_name, first_name FROM pacemakers')
@@ -295,6 +306,7 @@ def load_registry(
         events=events, selected_event_id=selected_event_id, min_events=min_events,
         distances=distances, selected_distance=selected_distance, search=search,
         pacemaker_count=count, page=page or 1, page_count=page_count,
+        cities=cities, selected_city_id=selected_city_id,
     )
 
 

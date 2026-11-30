@@ -121,7 +121,7 @@ def home(
         registry = load_registry(
             filters.event_id or None, min_events=filters.min_events,
             distance_km=filters.distance_km, search=filters.q, page=page,
-            rating_formula=RANKING_FORMULAS[filters.formula][1],
+            rating_formula=RANKING_FORMULAS[filters.formula][1], city_id=filters.city_id or None,
         )
     except (PsycopgError, RuntimeError):
         if fragment:
@@ -129,7 +129,7 @@ def home(
         registry = Registry((), 0, 0, min_events=filters.min_events, search=filters.q)
         registry_error = "Не удалось загрузить реестр. Обновите страницу чуть позже."
     page, page_count = registry.page, registry.page_count
-    filters = replace(filters, event_id=registry.selected_event_id or 0)
+    filters = replace(filters, event_id=registry.selected_event_id or 0, city_id=registry.selected_city_id or 0)
     return templates.TemplateResponse(
         request=request, name="registry_fragment.html" if fragment else "index.html",
         context={"registry": registry, "registry_error": registry_error,

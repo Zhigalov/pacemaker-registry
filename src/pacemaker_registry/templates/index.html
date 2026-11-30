@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% from '_registry_suggest.html' import suggest_filter %}
 {% block title %}Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <meta name="description" content="Реестр результатов пейсмейкеров">
 <link rel="stylesheet" href="{{ asset_url('profiles.css') }}">
 <script src="{{ asset_url('registry.js') }}" defer></script>
-<script src="{{ asset_url('event-suggest.js') }}" defer></script>
+<script src="{{ asset_url('filter-suggest.js') }}" defer></script>
 <script src="{{ asset_url('registry-scroll.js') }}" defer></script>
 {% endblock %}
 {% block content %}
@@ -21,28 +22,16 @@
           <button class="button registry-filter-submit" type="submit">Найти</button>
         </div>
       </div>
-      <div class="registry-filter-field registry-filter-field--event">
-        <label for="event-filter" data-event-filter-label>Соревнование</label>
-        <span class="registry-filter-select" data-event-filter-native>
-          <select id="event-filter" name="event_id" data-registry-filter>
-            <option value="0" {% if registry.selected_event_id is none %}selected{% endif %}>Все соревнования</option>
-            {% for event in registry.events %}
-              <option value="{{ event.id }}" {% if event.id == registry.selected_event_id %}selected{% endif %}>
-                {{ event.name }}
-              </option>
-            {% endfor %}
-          </select>
-        </span>
-        <div class="event-suggest" data-event-suggest hidden>
-          <input id="event-filter-search" type="text" role="combobox" placeholder="Все соревнования"
-                 autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="event-filter-options">
-          <button class="event-suggest-clear" type="button" aria-label="Сбросить соревнование" hidden>×</button>
-          <div class="event-suggest-popup" hidden>
-            <ul id="event-filter-options" role="listbox" aria-label="Соревнования"></ul>
-            <p class="event-suggest-empty" role="status" hidden>Соревнования не найдены</p>
-          </div>
-        </div>
-      </div>
+      {% call suggest_filter('event', 'Соревнование', 'Все соревнования', 'Сбросить соревнование', 'Соревнования не найдены', registry.selected_event_id) %}
+        {% for event in registry.events %}
+          <option value="{{ event.id }}"{% if event.id == registry.selected_event_id %} selected{% endif %}>{{ event.name }}</option>
+        {% endfor %}
+      {% endcall %}
+      {% call suggest_filter('city', 'Город', 'Все города', 'Сбросить город', 'Города не найдены', registry.selected_city_id) %}
+        {% for id, name in registry.cities %}
+          <option value="{{ id }}"{% if id == registry.selected_city_id %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      {% endcall %}
       <div class="registry-filter-field registry-filter-field--distance">
         <label for="distance-filter">Дистанция</label>
         <span class="registry-filter-select">
@@ -168,7 +157,7 @@
 {% elif registry.events %}
   <section class="empty-state">
     <h2>Нет пейсеров по выбранным условиям</h2>
-    <p>Уменьшите минимальное число выступлений или выберите другое соревнование либо дистанцию.</p>
+    <p>Выберите другой город, соревнование или дистанцию либо уменьшите минимум выступлений.</p>
     <a class="button registry-filter-submit" href="/">Сбросить фильтры</a>
   </section>
 {% else %}
