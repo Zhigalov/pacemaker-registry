@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 import os
+import re
 from uuid import uuid4
 
 import psycopg
@@ -1135,8 +1136,11 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     payload = {'target_time_type': 'round', 'action': 'submit', 'body': 'Ссылка на весь состав',
                **asdict(EventRatingConfig())}
     client = TestClient(main.app, follow_redirects=False)
-    assert 'aria-current="step">2. Настройки' in client.get(settings_url).text
-    assert '3. Модерация' in client.get(settings_url).text
+    settings = client.get(settings_url).text
+    assert re.search(r'aria-current="step">\s*<span>\s*<span [^>]+>2</span>\s*Настройки', settings)
+    assert re.search(r'draft-step-number" aria-hidden="true">3</span>\s*Модерация', settings)
+    assert 'Если в списке не хватает пейсмейкеров, заявку отклонят.' in settings
+    assert 'Проверка занимает до 24 часов. Соревнование появится в реестре после одобрения заявки.' in settings
 
     submit = client.post(settings_url, data=payload)
     review = db.get_latest_moderation(event.id)
@@ -1144,7 +1148,7 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     withdraw_url = f'{url}/moderation/{review_id}/withdraw'
     review_url = f'{inbox_url}/moderation/{review_id}'
     page = client.get(submit.headers['location'])
-    assert 'aria-current="step">3. Модерация' in page.text
+    assert re.search(r'aria-current="step">\s*<span>\s*<span [^>]+>3</span>\s*Модерация', page.text)
     assert 'Отозвать с модерации' in page.text
     assert 'Перейти к настройкам' not in page.text
     assert client.post(settings_url, data=dict(payload, action='save')).status_code == 409

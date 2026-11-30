@@ -31,14 +31,19 @@
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
 {% if not event.is_public %}
-<ol class="draft-steps" aria-label="Шаги добавления соревнования">
-  <li{% if event.is_draft and not draft_settings %} aria-current="step"{% endif %}>
-    {% if draft_settings %}<a href="/events/{{ event.id }}">1. Участники</a>{% else %}1. Участники{% endif %}
+{% set current_step = 2 if draft_settings else 1 if event.is_draft else 3 %}
+{% set steps = ['Участники', 'Настройки'] %}
+{% if not signed_in_account.is_admin or not event.is_draft %}{% set steps = steps + ['Модерация'] %}{% endif %}
+<ol class="draft-steps" role="list" aria-label="Шаги добавления соревнования">
+  {% for step in steps %}
+  {% set step_link = loop.first and draft_settings %}
+  <li{% if loop.index == current_step %} aria-current="step"{% elif loop.index < current_step %} class="draft-step--complete"{% endif %}>
+    {% if step_link %}<a href="/events/{{ event.id }}">{% else %}<span>{% endif %}
+      <span class="draft-step-number" aria-hidden="true">{{ loop.index }}</span>
+      {{ step }}
+    {% if step_link %}</a>{% else %}</span>{% endif %}
   </li>
-  <li{% if draft_settings %} aria-current="step"{% endif %}>2. Настройки</li>
-  {% if not signed_in_account.is_admin or not event.is_draft %}
-  <li{% if not event.is_draft %} aria-current="step"{% endif %}>3. Модерация</li>
-  {% endif %}
+  {% endfor %}
 </ol>
 {% endif %}
 {% if not event.is_public and not draft_settings %}
@@ -46,7 +51,7 @@
 <section class="event-editor event-editor-heading moderation-progress">
   <div>
     <h2>Проверка команды</h2>
-    <p>Модератор проверяет, что внесены все пейсмейкеры. На время проверки редактирование приостановлено.</p>
+    <p>Проверка занимает до 24 часов. Редактирование на это время приостановлено.</p>
     <p>Время на флаге · {{ 'Саб-минута' if event.target_time_type == 'sub_minute' else 'Ровное время' }}<br>
       Оценка темпа по отсечкам {{ 'включена' if event.splits_enabled else 'выключена' }}</p>
   </div>
@@ -69,7 +74,7 @@
 {% set rating_tag = 'section' if event.is_draft else 'form' %}
 <{{ rating_tag }} class="event-editor"{% if not event.is_draft %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
   <div class="event-editor-heading">
-    <div><h2>Оценка за финиш</h2><p>Задайте допуск на графике или в полях. Минус — раньше времени на флаге, плюс — позже.</p></div>
+    <div><h2>Оценка за финиш</h2><p>Перетащите точки на графике или задайте значения в полях.</p></div>
     {% if draft_settings %}
     <label class="draft-target-time" for="event-target-type">Тип времени
       <span class="registry-filter-select"><select id="event-target-type" name="target_time_type">
@@ -82,28 +87,25 @@
   </div>
   {% include '_rating_chart.html' %}
   <div class="event-zones">
-    <section class="event-zone event-zone--bad"><h3>1 · Плохо</h3><p>Ранний финиш. Экспонента ниже левой границы.</p><label>Граница, с<input name="left_bad" type="number" min="-600" max="0" step="1" value="{{ values.get('left_bad', '') }}" required></label></section>
-    <section class="event-zone event-zone--normal"><h3>2 · Нормально</h3><p>Прямая от оценки на границе до 10 баллов.</p><output data-left-range></output><label>Баллы на границе<input name="left_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get('left_score', '') }}" required></label></section>
-    <section class="event-zone event-zone--excellent"><h3>3 · Отлично</h3><p>Ворота допуска: всегда 10 баллов, включая границы.</p><div class="event-input-pair"><label>От, с<input name="left_good" type="number" min="-600" max="0" step="1" value="{{ values.get('left_good', '') }}" required></label><label>До, с<input name="right_good" type="number" min="0" max="600" step="1" value="{{ values.get('right_good', '') }}" required></label></div></section>
-    <section class="event-zone event-zone--normal"><h3>4 · Нормально</h3><p>Прямая от 10 до оценки на границе.</p><output data-right-range></output><label>Баллы на границе<input name="right_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get('right_score', '') }}" required></label></section>
-    <section class="event-zone event-zone--bad"><h3>5 · Плохо</h3><p>Поздний финиш. Экспонента выше правой границы.</p><label>Граница, с<input name="right_bad" type="number" min="0" max="600" step="1" value="{{ values.get('right_bad', '') }}" required></label></section>
+    <section class="event-zone event-zone--bad"><h3>Слишком рано</h3><label>Граница, с<input name="left_bad" type="number" min="-600" max="0" step="1" value="{{ values.get('left_bad', '') }}" required></label></section>
+    <section class="event-zone event-zone--normal"><h3>Раньше цели</h3><output data-left-range></output><label>Баллы на границе<input name="left_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get('left_score', '') }}" required></label></section>
+    <section class="event-zone event-zone--excellent"><h3>Допуск · 10 баллов</h3><div class="event-input-pair"><label>От, с<input name="left_good" type="number" min="-600" max="0" step="1" value="{{ values.get('left_good', '') }}" required></label><label>До, с<input name="right_good" type="number" min="0" max="600" step="1" value="{{ values.get('right_good', '') }}" required></label></div></section>
+    <section class="event-zone event-zone--normal"><h3>Позже цели</h3><output data-right-range></output><label>Баллы на границе<input name="right_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get('right_score', '') }}" required></label></section>
+    <section class="event-zone event-zone--bad"><h3>Слишком поздно</h3><label>Граница, с<input name="right_bad" type="number" min="0" max="600" step="1" value="{{ values.get('right_bad', '') }}" required></label></section>
   </div>
-  <p class="event-note">Если границы жёлтой зоны совпадают, сразу после допуска начинается экспонента от 10 баллов. Иначе экспонента продолжается от выбранной оценки на границе. Её можно менять числом или перетаскиванием точки на стыке зон вверх и вниз. Красная зона стремится к нулю, но не достигает его.</p>
   <div class="event-tail-settings">
     {% for side, title in [('left', 'Раньше цели'), ('right', 'Позже цели')] %}
     <fieldset>
       <legend>{{ title }} · красная зона</legend>
       <label>Масштаб падения, с<input type="number" name="{{ side }}_decay" min="1" max="300" step="1" value="{{ values.get(side ~ '_decay', '') }}" required></label>
-      <p>Меньше значение — резче падение. Можно тянуть квадратную точку на кривой вверх или вниз.</p>
       <label>Кривизна<input type="number" name="{{ side }}_curve" min="0.5" max="3" step="0.1" value="{{ values.get(side ~ '_curve', '') }}" required></label>
       <input type="range" min="0.5" max="3" step="0.1" value="{{ values.get(side ~ '_curve', 1) }}" data-curve-slider="{{ side }}" aria-label="Кривизна: {{ title }}">
-      <p>1 — обычная экспонента. Больше 1 — мягче в начале и резче вдали от границы.</p>
     </fieldset>
     {% endfor %}
   </div>
   <div class="event-editor-actions">
     <button class="button" type="button" data-reset-rating>Вернуть значения по умолчанию</button>
-    <span data-save-state role="status">Настройки применяются ко всем результатам этого соревнования после сохранения.</span>
+    <span data-save-state role="status"></span>
   </div>
   <script type="application/json" data-rating-config>{{ defaults | tojson }}</script>
 </{{ rating_tag }}>
@@ -128,9 +130,11 @@
   {% if not signed_in_account.is_admin %}
   <section class="event-editor support-form moderation-proof" aria-labelledby="moderation-proof-title">
     <h2 id="moderation-proof-title">Материалы для модерации</h2>
-    <p class="event-note">Материалы помогут модератору убедиться, что внесена вся команда. Вставьте ссылку на первоисточник, скопируйте текст со списком пейсмейкеров или приложите скриншоты.</p>
+    <p class="event-note"><strong>Перед отправкой убедитесь, что добавили всю команду.</strong> Если в списке не хватает пейсмейкеров, заявку отклонят.</p>
+    <p class="event-note">Вставьте ссылку на первоисточник, скопируйте список пейсмейкеров или приложите скриншоты.</p>
     {% with message_label='Комментарий к заявке', message_rows=3, message_required=false %}{% include '_message_text.html' %}{% endwith %}
     {% include '_image_upload.html' %}
+    <p class="event-note">Проверка занимает до 24 часов. Соревнование появится в реестре после одобрения заявки.</p>
     <p class="error-message" data-support-error role="alert" hidden></p>
   </section>
   {% endif %}
