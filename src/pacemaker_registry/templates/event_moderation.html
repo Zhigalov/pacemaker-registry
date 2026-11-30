@@ -2,8 +2,9 @@
 {% block analytics %}{% endblock %}
 {% block title %}Заявка №{{ entry.id }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ asset_url('support.css') }}">{% endblock %}
+{% block shell_class %}app-shell event-shell{% endblock %}
 {% block content %}
-<section class="support-shell">
+<section class="support-shell support-shell--wide">
   <header class="event-heading">
     <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.decided_at or entry.withdrawn_at else 'open' }}">← Входящие</a>
     <h1>{{ event.name }}</h1>

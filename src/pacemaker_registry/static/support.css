@@ -1,4 +1,5 @@
 .support-shell { width: min(100%, 48rem); margin-inline: auto; }
+.support-shell--wide { width: 100%; }
 .support-shell .event-heading { margin-block: 1.5rem .85rem; }
 .support-shell .event-heading h1 { margin-block: .35rem; }
 .support-shell .event-editor { margin-bottom: .8rem; }
