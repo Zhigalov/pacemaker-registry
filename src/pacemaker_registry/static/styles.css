@@ -1472,6 +1472,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .event-status-filter a { padding: .35rem .65rem; border-radius: .55rem; color: #52635c; font-size: .85rem; text-decoration: none; }
 .event-status-filter a[aria-current], .event-status-filter a:hover { background: #e4f1eb; color: #176f59; }
 .draft-team { scroll-margin-top: 1rem; }
+.draft-team + .result-card { max-width: none; }
 .draft-steps { list-style: none; margin: 0 0 .9rem; padding: 0; color: #52635c; font-size: .85rem; }
 .draft-steps li { padding: .3rem .55rem; border-radius: .45rem; }
 .draft-steps li[aria-current] { background: #e4f1eb; color: #176f59; font-weight: 680; }
