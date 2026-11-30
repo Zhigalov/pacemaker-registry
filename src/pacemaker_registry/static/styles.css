@@ -1499,19 +1499,21 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .draft-results strong { color: #17231f; }
 .draft-team .result-form { margin-top: .9rem; }
 .draft-results li:last-child { border-bottom: 0; padding-bottom: 0; }
-.draft-toolbar {
+.moderation-progress { margin-bottom: .85rem; }
+.moderation-progress p:last-child { margin-bottom: 0; }
+.moderation-progress .button { white-space: nowrap; }
+.event-editor .draft-target-time {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: .75rem 1.2rem;
+  align-items: center;
+  gap: .55rem;
+  flex: 0 0 auto;
+  font-weight: 650;
 }
-.draft-toolbar label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 650; }
-.draft-toolbar select {
+.draft-target-time select {
   appearance: none;
-  min-height: 2.85rem;
+  min-height: 2.35rem;
   width: 100%;
-  padding: .5rem 2.35rem .5rem .65rem;
+  padding: .35rem 2.1rem .35rem .65rem;
   border: 1px solid #cddbd5;
   border-radius: .65rem;
   background: #fff;

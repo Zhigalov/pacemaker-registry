@@ -5,9 +5,9 @@
 {% block content %}
 <section class="support-shell">
   <header class="event-heading">
-    <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.decided_at else 'open' }}">← Входящие</a>
+    <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.decided_at or entry.withdrawn_at else 'open' }}">← Входящие</a>
     <h1>{{ event.name }}</h1>
-    <p>Заявка №{{ entry.id }} · {{ entry.submitted_by_login }} · {{ entry.created_at.strftime('%d.%m.%Y') }}{% if not entry.decided_at %} · На модерации{% endif %}</p>
+    <p>Заявка №{{ entry.id }} · {{ entry.submitted_by_login }} · {{ entry.created_at.strftime('%d.%m.%Y') }}{% if not entry.decided_at and not entry.withdrawn_at %} · На модерации{% endif %}</p>
     <a class="quiet-link" href="/events/{{ event.id }}">Открыть соревнование →</a>
   </header>
   {% if delivery == 'sent' %}<p class="event-success" role="status">Уведомление отправлено в Telegram.</p>{% endif %}
@@ -18,7 +18,12 @@
     {% with images_url='/admin/support/moderation/' ~ entry.id ~ '/images' %}{% include '_request_content.html' %}{% endwith %}
   </section>
   {% endif %}
-  {% if entry.decided_at %}
+  {% if entry.withdrawn_at %}
+  <section class="event-editor support-resolution">
+    <h2>Заявка отозвана</h2>
+    <p class="support-date">{{ entry.withdrawn_at.strftime('%d.%m.%Y') }} · {{ event.status_label }}</p>
+  </section>
+  {% elif entry.decided_at %}
   <section class="event-editor support-resolution">
     <h2>{{ 'Одобрено и опубликовано' if entry.approved else 'Отклонено' }}</h2>
     <p class="support-date">{{ entry.decided_by_login }} · {{ entry.decided_at.strftime('%d.%m.%Y') }}</p>
@@ -43,7 +48,7 @@
     </details>
   </section>
   {% endif %}
-  {% if not entry.telegram_sent_at and notifications_enabled %}
+  {% if not entry.withdrawn_at and not entry.telegram_sent_at and notifications_enabled %}
   <form method="post" action="/admin/support/moderation/{{ entry.id }}/notify">
     <button class="button draft-save">Повторить уведомление в Telegram</button>
   </form>

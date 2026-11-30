@@ -66,7 +66,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0004_accounts.sql', '0005_account_identity.sql', '0006_profile_link.sql', '0007_account_names.sql', '0008_roles.sql',
         '0009_flag_time_seconds.sql', '0010_event_splits_enabled.sql', '0011_pacemaker_reviews.sql',
         '0012_reviews_without_event.sql', '0013_profile_donation_url.sql', '0014_event_status.sql', '0015_support_requests.sql',
-        '0016_event_moderation.sql', '0017_event_moderation_body.sql',
+        '0016_event_moderation.sql', '0017_event_moderation_body.sql', '0018_event_moderation_withdrawal.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -1084,7 +1084,7 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     attachments = list(files.items()) * 2 if attach_on_resubmit else None
     assert client.post(draft, data=dict(payload, body=body), files=attachments).status_code == 303
     with database() as connection:
-        new_id, stored_text = connection.execute('SELECT id, body FROM event_moderation WHERE decided_at IS NULL').fetchone()
+        new_id, stored_text = connection.execute('SELECT id, body FROM event_moderation WHERE decided_at IS NULL AND withdrawn_at IS NULL').fetchone()
         assert stored_text == body
     notification = telegram.call_args.kwargs['json']
     image_count = 2 if attach_on_resubmit else 0
@@ -1099,3 +1099,89 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     actor = None
     assert 'Опубликовано' in client.get(page).text
     assert db.load_registry(event_id=event_id).result_count == 2
+
+
+def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from pacemaker_registry import main, moderation, support
+    from pacemaker_registry.models import EventStatus
+
+    migrate.migrate()
+    with database() as connection:
+        captain_id, outsider_id, admin_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, yandex_login, is_admin)
+               VALUES ('1', 'captain', false), ('2', 'other', false), ('3', 'moderator', true) RETURNING id"""
+        )]
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    outsider = auth.SignedInAccount(outsider_id, 'other', None)
+    admin = auth.SignedInAccount(admin_id, 'moderator', None, is_admin=True)
+    actor = captain
+    monkeypatch.setattr(auth, 'request_account', lambda request: actor)
+    monkeypatch.setattr(support, '_telegram_settings', lambda: ('123:fake-token', '-100123', 'https://example.org'))
+    sent = []
+
+    def telegram(*args, **kwargs):
+        import httpx
+        sent.append(kwargs['json'])
+        return httpx.Response(200, json={'ok': True})
+
+    monkeypatch.setattr(support.httpx, 'post', telegram)
+
+    event = db.save_race_result(sample(), '00:50', captain).event
+    url = f'/events/{event.id}'
+    settings_url = url + '/draft'
+    inbox_url = '/admin/support'
+    payload = {'target_time_type': 'round', 'action': 'submit', 'body': 'Ссылка на весь состав',
+               **asdict(EventRatingConfig())}
+    client = TestClient(main.app, follow_redirects=False)
+    assert 'aria-current="step">2. Настройки' in client.get(settings_url).text
+    assert '3. Модерация' in client.get(settings_url).text
+
+    submit = client.post(settings_url, data=payload)
+    review = db.get_latest_moderation(event.id)
+    review_id = review['id']
+    withdraw_url = f'{url}/moderation/{review_id}/withdraw'
+    review_url = f'{inbox_url}/moderation/{review_id}'
+    page = client.get(submit.headers['location'])
+    assert 'aria-current="step">3. Модерация' in page.text
+    assert 'Отозвать с модерации' in page.text
+    assert 'Перейти к настройкам' not in page.text
+    assert client.post(settings_url, data=dict(payload, action='save')).status_code == 409
+    actor = outsider
+    assert client.post(withdraw_url).status_code == 409
+    actor = admin
+    assert review_url in client.get(inbox_url).text
+    assert 'Отозвать с модерации' not in client.get(url).text
+
+    actor = captain
+    withdrawn = client.post(withdraw_url)
+    assert withdrawn.status_code == 303 and withdrawn.headers['location'] == url + '?notice=withdrawn'
+    assert client.post(withdraw_url).status_code == 409
+    assert db.get_event(event.id).is_draft
+    assert db.get_latest_moderation(event.id)['withdrawn_at'] is not None
+    assert 'Перейти к настройкам' in client.get(withdrawn.headers['location']).text
+    assert '>Ссылка на весь состав</textarea>' in client.get(settings_url).text
+    assert client.post(settings_url, data=dict(payload, action='save')).status_code == 303
+
+    actor = admin
+    assert review_url not in client.get(inbox_url).text
+    assert review_url in client.get(inbox_url + '?status=closed').text
+    assert 'Заявка отозвана' in client.get(review_url).text
+    assert 'Черновик' in client.get(review_url).text
+    assert 'Тестовый забег' in client.get('/events?status=draft').text
+    assert client.post(review_url + '/decision', data={'action': 'approve'}).status_code == 409
+    assert client.post(review_url + '/notify').headers['location'].endswith('?delivery=failed')
+    assert len(sent) == 1
+
+    actor = captain
+    assert client.post(settings_url, data=payload).status_code == 303
+    assert client.post(withdraw_url).status_code == 409
+    current = db.get_latest_moderation(event.id)['id']
+    assert current != review_id and db.get_event(event.id).status == EventStatus.PENDING_REVIEW
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        revoke = pool.submit(moderation._withdraw, event.id, current, captain.id)
+        approval = pool.submit(moderation._decide, current, admin.id, True, None)
+        succeeded = revoke.result()
+        assert approval.result() != succeeded
+    assert db.get_event(event.id).status == (EventStatus.DRAFT if succeeded else EventStatus.AVAILABLE)

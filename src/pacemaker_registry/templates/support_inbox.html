@@ -15,8 +15,8 @@
       <a href="/admin/support/{{ 'moderation/' if entry.kind == 'moderation' else '' }}{{ entry.id }}">
         <span><strong>{{ 'Модерация' if entry.kind == 'moderation' else 'Обращение' }} №{{ entry.id }}</strong> <span class="support-date">{{ entry.created_at.strftime('%d.%m.%Y') }}</span></span>
         <span class="support-excerpt">{{ entry.excerpt }}</span>
-        <span class="event-status{% if not entry.closed_at %} event-status--draft{% endif %}">{% if entry.kind == 'moderation' %}{{ ('Одобрено' if entry.approved else 'Отклонено') if entry.closed_at else 'На проверке' }}{% else %}{{ 'Закрыто' if entry.closed_at else 'Открыто' }}{% endif %}</span>
-        {% if entry.closed_at %}<span class="support-date">{{ entry.closed_by_login }}</span>{% endif %}
+        <span class="event-status{% if not entry.closed_at %} event-status--draft{% endif %}">{% if entry.kind == 'moderation' %}{{ 'Отозвана' if entry.withdrawn else ('Одобрено' if entry.approved else 'Отклонено') if entry.closed_at else 'На проверке' }}{% else %}{{ 'Закрыто' if entry.closed_at else 'Открыто' }}{% endif %}</span>
+        {% if entry.closed_by_login %}<span class="support-date">{{ entry.closed_by_login }}</span>{% endif %}
       </a>
     </li>
     {% else %}<li class="event-note">{% if page > 1 %}На этой странице нет записей.{% elif status == 'open' %}Открытых заявок и обращений нет.{% else %}Закрытых заявок и обращений нет.{% endif %}</li>{% endfor %}

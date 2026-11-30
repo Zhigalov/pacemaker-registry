@@ -11,13 +11,17 @@ from pacemaker_registry.models import EventStatus
 URL = '/admin/support/moderation'
 
 
+def _lock_pending_event(conn, request_id):
+    return conn.execute(
+        """SELECT e.id, e.captain_account_id FROM event_moderation m JOIN events e ON e.id = m.event_id
+           WHERE m.id = %s AND m.decided_at IS NULL AND m.withdrawn_at IS NULL AND e.status = 'pending_review'
+           FOR UPDATE OF e""", (request_id,),
+    ).fetchone()
+
+
 def _decide(request_id, account_id, approved, reason):
     with db.connect_database() as conn:
-        event = conn.execute(
-            """SELECT e.id FROM event_moderation m JOIN events e ON e.id = m.event_id
-               WHERE m.id = %s AND m.decided_at IS NULL AND e.status = 'pending_review'
-               FOR UPDATE OF e""", (request_id,),
-        ).fetchone()
+        event = _lock_pending_event(conn, request_id)
         if not event:
             return False
         updated = conn.execute(
@@ -25,7 +29,7 @@ def _decide(request_id, account_id, approved, reason):
                    decided_by_login = COALESCE(NULLIF(a.yandex_login, ''), 'Аккаунт №' || a.id::text),
                    approved = %s, reason = %s
                FROM accounts a
-               WHERE m.id = %s AND m.decided_at IS NULL AND a.id = %s AND a.is_admin
+               WHERE m.id = %s AND m.decided_at IS NULL AND m.withdrawn_at IS NULL AND a.id = %s AND a.is_admin
                RETURNING m.id""", (approved, reason, request_id, account_id),
         ).fetchone()
         if not updated:
@@ -35,10 +39,24 @@ def _decide(request_id, account_id, approved, reason):
     return True
 
 
-def create_moderation_router(templates):
-    router = APIRouter(prefix=URL)
+def _withdraw(event_id, request_id, account_id):
+    with db.connect_database() as conn:
+        if _lock_pending_event(conn, request_id) != (event_id, account_id):
+            return False
+        updated = conn.execute(
+            """UPDATE event_moderation SET withdrawn_at = now()
+               WHERE id = %s AND decided_at IS NULL AND withdrawn_at IS NULL RETURNING id""", (request_id,),
+        ).fetchone()
+        if not updated:
+            return False
+        conn.execute('UPDATE events SET status = %s WHERE id = %s', (EventStatus.DRAFT, event_id))
+    return True
 
-    @router.get('/{request_id}')
+
+def create_moderation_router(templates):
+    router = APIRouter()
+
+    @router.get(URL + '/{request_id}')
     def detail(request: Request, request_id: support.RequestId, delivery: Literal['sent', 'failed'] | None = None):
         support._require_admin(auth.require_account(request))
         with db.connect_database() as conn:
@@ -53,12 +71,15 @@ def create_moderation_router(templates):
             entry = rows[0]
             event_row, = db._read_rows(conn, f'SELECT {db.EVENT_FIELDS} FROM events e WHERE e.id = %s', (entry['event_id'],))
             event = db._event_from_row(event_row)
-            team = db._read_event_results(conn, event) if entry['decided_at'] is None else ()
+            if entry['withdrawn_at'] is None and entry['decided_at'] is None:
+                team = db._read_event_results(conn, event)
+            else:
+                team = ()
         return templates.TemplateResponse(request=request, name='event_moderation.html', headers=support.PRIVATE,
             context={'entry': entry, 'event': event, 'draft_results': team, 'delivery': delivery,
                      'notifications_enabled': support._telegram_settings() is not None})
 
-    @router.get('/{request_id}/images/{position}')
+    @router.get(URL + '/{request_id}/images/{position}')
     def image(request: Request, request_id: support.RequestId, position: Annotated[int, Path(ge=1, le=support.MAX_FILES)]):
         support._require_admin(auth.require_account(request))
         with db.connect_database() as conn:
@@ -71,7 +92,7 @@ def create_moderation_router(templates):
         return Response(row[0], media_type='image/webp',
                         headers={**support.PRIVATE, 'X-Content-Type-Options': 'nosniff'})
 
-    @router.post('/{request_id}/decision')
+    @router.post(URL + '/{request_id}/decision')
     def decision(request: Request, request_id: support.RequestId,
                  action: Annotated[Literal['approve', 'reject'], Form()],
                  reason: Annotated[str, Form(max_length=2000)] = ''):
@@ -89,10 +110,21 @@ def create_moderation_router(templates):
             raise HTTPException(409, 'По заявке уже приняли решение или она недоступна.')
         return RedirectResponse(f'{URL}/{request_id}', status_code=303, headers=support.PRIVATE)
 
-    @router.post('/{request_id}/notify')
+    @router.post(URL + '/{request_id}/notify')
     def retry(request: Request, request_id: support.RequestId):
         support._require_admin(auth.require_write(request))
         delivery = 'sent' if support._notify(request_id, moderation=True) else 'failed'
         return RedirectResponse(f'{URL}/{request_id}?delivery={delivery}', status_code=303, headers=support.PRIVATE)
+
+    @router.post('/events/{event_id}/moderation/{request_id}/withdraw')
+    def withdraw(request: Request, event_id: support.RequestId, request_id: support.RequestId):
+        account = auth.require_write(request)
+        try:
+            withdrawn = _withdraw(event_id, request_id, account.id)
+        except (PsycopgError, RuntimeError):
+            raise HTTPException(503, 'Не удалось отозвать заявку. Попробуйте ещё раз.') from None
+        if not withdrawn:
+            raise HTTPException(409, 'Заявка уже закрыта или недоступна.')
+        return RedirectResponse(f'/events/{event_id}?notice=withdrawn', status_code=303, headers=support.PRIVATE)
 
     return router

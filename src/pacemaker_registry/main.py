@@ -28,7 +28,7 @@ from pacemaker_registry.db import (
     check_database,
     get_event_by_source,
     get_event_results,
-    get_rejection_reason,
+    get_latest_moderation,
     save_event_draft,
     EventAccessError,
     load_registry,
@@ -166,18 +166,23 @@ def _require_event_editor(account, event):
 
 def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
-                    target_time_type=None, draft_settings=False, body=""):
+                    target_time_type=None, draft_settings=False, body=None):
     try:
         draft_results = get_event_results(event) if not event.is_public and not draft_settings else ()
-        rejection_reason = get_rejection_reason(event.id) if event.is_draft else None
+        moderation = get_latest_moderation(event.id) if not event.is_public else None
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результаты черновика.") from error
+    pending = moderation and not (moderation["decided_at"] or moderation["withdrawn_at"])
+    if body is None and draft_settings and moderation and moderation["withdrawn_at"]:
+        body = moderation["body"]
     return templates.TemplateResponse(
         request=request, name="event.html",
         context={
             "event": event, "can_edit_event": event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, event),
-            "draft_results": draft_results, "rejection_reason": rejection_reason,
-            "body": body, "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
+            "draft_results": draft_results,
+            "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
+            "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
+            "body": body or "", "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
             "values": values if values is not None else asdict(event.formula),
             "defaults": asdict(default_event_rating(event.target_time_type)),
             "pace_values": pace_values if pace_values is not None else asdict(event.pace_formula),
@@ -222,7 +227,7 @@ def events_page(request: Request, status: EventStatus | Literal["all"] = "all"):
 
 @app.get("/events/{event_id}", response_class=HTMLResponse)
 def event_page(request: Request, event_id: int, saved: bool = False,
-               notice: Literal["added", "duplicate", "draft", "submitted", "published"] | None = None):
+               notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn"] | None = None):
     return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
 
 

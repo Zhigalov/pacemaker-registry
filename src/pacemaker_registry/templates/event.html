@@ -20,51 +20,65 @@
   <div class="event-title-row"><h1>{{ event.name }}</h1><span class="event-status{% if not event.is_public %} event-status--draft{% endif %}">{{ event.status_label }}</span></div>
   {% if event.is_draft %}
   <p>Черновик виден капитану и администраторам.</p>
-  {% elif not event.is_public %}
-  <p>Администратор проверяет состав команды. Решение появится здесь.</p>
-  {% else %}
+  {% elif event.is_public %}
   <p>Время на флаге: <strong>{% if event.target_time_type == 'sub_minute' %}саб-минута · 1:29, 1:34, 1:39{% elif event.target_time_type == 'round' %}ровное · 1:30, 1:35, 1:40{% else %}ещё не определено{% endif %}</strong></p>
   <a class="quiet-link" href="/?event_id={{ event.id }}">Результаты соревнования →</a>
   {% endif %}
 </section>
-{% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'published': 'Соревнование опубликовано и появилось в рейтинге.'} %}
+{% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.'} %}
 {% if notice %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
-{% if event.is_draft %}
+{% if not event.is_public %}
 <ol class="draft-steps" aria-label="Шаги добавления соревнования">
-  {% if draft_settings %}
-  <li><a href="/events/{{ event.id }}">1. Участники</a></li>
-  <li aria-current="step">2. Настройки и {{ 'публикация' if signed_in_account.is_admin else 'отправка' }}</li>
-  {% else %}
-  <li aria-current="step">1. Участники</li>
-  <li>2. Настройки и {{ 'публикация' if signed_in_account.is_admin else 'отправка' }}</li>
+  <li{% if event.is_draft and not draft_settings %} aria-current="step"{% endif %}>
+    {% if draft_settings %}<a href="/events/{{ event.id }}">1. Участники</a>{% else %}1. Участники{% endif %}
+  </li>
+  <li{% if draft_settings %} aria-current="step"{% endif %}>2. Настройки</li>
+  {% if not signed_in_account.is_admin or not event.is_draft %}
+  <li{% if not event.is_draft %} aria-current="step"{% endif %}>3. Модерация</li>
   {% endif %}
 </ol>
 {% endif %}
 {% if not event.is_public and not draft_settings %}
+{% if not event.is_draft %}
+<section class="event-editor event-editor-heading moderation-progress">
+  <div>
+    <h2>Проверка команды</h2>
+    <p>Модератор проверяет, что внесены все пейсмейкеры. На время проверки редактирование приостановлено.</p>
+    <p>Время на флаге · {{ 'Саб-минута' if event.target_time_type == 'sub_minute' else 'Ровное время' }}<br>
+      Оценка темпа по отсечкам {{ 'включена' if event.splits_enabled else 'выключена' }}</p>
+  </div>
+  {% if moderation_id and event.captain_account_id == signed_in_account.id %}
+  <form method="post" action="/events/{{ event.id }}/moderation/{{ moderation_id }}/withdraw">
+    <button class="button draft-save" type="submit">Отозвать с модерации</button>
+  </form>
+  {% elif moderation_id and signed_in_account.is_admin %}
+  <a class="button draft-save" href="/admin/support/moderation/{{ moderation_id }}">Открыть заявку</a>
+  {% endif %}
+</section>
+{% endif %}
 {% include '_draft_team.html' %}
 {% else %}
 {% if draft_settings %}
 <form class="event-draft-settings" action="/events/{{ event.id }}/draft" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
-  <div class="event-editor draft-toolbar">
-    <label for="event-target-type">Тип времени на флаге
-      <span class="registry-filter-select"><select id="event-target-type" name="target_time_type">
-        {% if not target_time_type %}<option value="">Выберите тип</option>{% endif %}
-        <option value="sub_minute"{% if target_time_type == 'sub_minute' %} selected{% endif %}>Саб-минута</option>
-        <option value="round"{% if target_time_type == 'round' %} selected{% endif %}>Ровное время</option>
-      </select></span>
-    </label>
-  </div>
   <script type="application/json" data-draft-defaults>{{ draft_defaults | tojson }}</script>
 {% endif %}
 {% if can_edit_event %}
 {% set rating_tag = 'section' if event.is_draft else 'form' %}
 <{{ rating_tag }} class="event-editor"{% if not event.is_draft %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
   <div class="event-editor-heading">
-    <div><h2>Оценка за финиш</h2><p>Сдвигайте границы на графике или вводите секунды. Минус — раньше времени на флаге, плюс — позже.</p></div>
-    {% if not event.is_draft %}<button class="button button--primary" type="submit">Сохранить формулу</button>{% endif %}
+    <div><h2>Оценка за финиш</h2><p>Задайте допуск на графике или в полях. Минус — раньше времени на флаге, плюс — позже.</p></div>
+    {% if draft_settings %}
+    <label class="draft-target-time" for="event-target-type">Тип времени
+      <span class="registry-filter-select"><select id="event-target-type" name="target_time_type">
+        {% if not target_time_type %}<option value="">Выберите тип</option>{% endif %}
+        <option value="sub_minute"{% if target_time_type == 'sub_minute' %} selected{% endif %}>Саб-минута</option>
+        <option value="round"{% if target_time_type == 'round' %} selected{% endif %}>Ровное время</option>
+      </select></span>
+    </label>
+    {% else %}<button class="button button--primary" type="submit">Сохранить формулу</button>{% endif %}
   </div>
   {% include '_rating_chart.html' %}
   <div class="event-zones">
@@ -114,7 +128,7 @@
   {% if not signed_in_account.is_admin %}
   <section class="event-editor support-form moderation-proof" aria-labelledby="moderation-proof-title">
     <h2 id="moderation-proof-title">Материалы для модерации</h2>
-    <p class="event-note">Добавьте текст со списком команды или ссылкой на него. Можно приложить изображения вместо текста или вместе с ним.</p>
+    <p class="event-note">Материалы помогут модератору убедиться, что внесена вся команда. Вставьте ссылку на первоисточник, скопируйте текст со списком пейсмейкеров или приложите скриншоты.</p>
     {% with message_label='Комментарий к заявке', message_rows=3, message_required=false %}{% include '_message_text.html' %}{% endwith %}
     {% include '_image_upload.html' %}
     <p class="error-message" data-support-error role="alert" hidden></p>

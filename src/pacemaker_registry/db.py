@@ -140,7 +140,7 @@ def check_database() -> None:
             LIMIT 0""")
         connection.execute("SELECT score, comment FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
-        connection.execute("SELECT m.approved, m.body, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
+        connection.execute("SELECT m.approved, m.body, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
@@ -479,13 +479,14 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         return True, request_id
 
 
-def get_rejection_reason(event_id):
+def get_latest_moderation(event_id):
     with connect_database() as connection:
-        last = connection.execute(
-            'SELECT reason FROM event_moderation WHERE event_id = %s AND approved = false ORDER BY id DESC LIMIT 1',
+        rows = _read_rows(connection,
+            """SELECT id, approved, reason, decided_at, withdrawn_at, body FROM event_moderation
+               WHERE event_id = %s ORDER BY id DESC LIMIT 1""",
             (event_id,),
-        ).fetchone()
-    return last[0] if last else None
+        )
+    return rows[0] if rows else None
 
 
 def save_event_rating(event_id: int, config: EventRatingConfig) -> bool:

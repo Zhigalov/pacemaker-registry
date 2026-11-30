@@ -108,6 +108,7 @@ def _notify(request_id, *, moderation=False):
     token, chat_id, origin = settings
     table = 'event_moderation' if moderation else 'support_requests'
     images_table = 'event_moderation_images' if moderation else 'support_images'
+    active = 'AND r.withdrawn_at IS NULL' if moderation else ''
     path = 'moderation/' if moderation else ''
     url = f'https://pacersreg.ru/admin/support/{path}{request_id}'
     message = 'Соревнование на модерации' if moderation else 'Новое обращение'
@@ -116,7 +117,7 @@ def _notify(request_id, *, moderation=False):
             pending = conn.execute(
                 f"""SELECT r.telegram_sent_at, r.body,
                            (SELECT count(*) FROM {images_table} WHERE request_id = r.id)
-                    FROM {table} r WHERE r.id = %s FOR UPDATE OF r""", (request_id,),
+                    FROM {table} r WHERE r.id = %s {active} FOR UPDATE OF r""", (request_id,),
             ).fetchone()
             if pending is None or pending[0] is not None:
                 return pending is not None
@@ -215,12 +216,13 @@ def create_support_router(templates):
         with db.connect_database() as conn, conn.cursor(row_factory=dict_row) as cursor:
             entries = cursor.execute(
                 """SELECT id, left(body, 180) AS excerpt, created_at, closed_at, closed_by_login,
-                          'support' AS kind, NULL::boolean AS approved
+                          'support' AS kind, NULL::boolean AS approved, false AS withdrawn
                    FROM support_requests WHERE (closed_at IS NOT NULL) = %s
                    UNION ALL
-                   SELECT m.id, e.name, m.created_at, m.decided_at, m.decided_by_login, 'moderation', m.approved
+                   SELECT m.id, e.name, m.created_at, COALESCE(m.decided_at, m.withdrawn_at),
+                          m.decided_by_login, 'moderation', m.approved, m.withdrawn_at IS NOT NULL
                    FROM event_moderation m JOIN events e ON e.id = m.event_id
-                   WHERE (m.decided_at IS NOT NULL) = %s
+                   WHERE (m.decided_at IS NOT NULL OR m.withdrawn_at IS NOT NULL) = %s
                    ORDER BY created_at DESC, id DESC, kind LIMIT %s OFFSET %s""",
                 (status == 'closed', status == 'closed', PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
             ).fetchall()
