@@ -1,2 +1,2 @@
-<label for="request-body">{{ message_label }}</label>
+<label for="request-body"{% if message_label_hidden %} class="visually-hidden"{% endif %}>{{ message_label }}</label>
 <textarea id="request-body" name="body" rows="{{ message_rows }}" maxlength="{{ max_text }}"{% if message_required %} required{% endif %}>{{ body }}</textarea>
