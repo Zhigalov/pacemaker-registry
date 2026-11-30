@@ -23,6 +23,8 @@ MAX_UPLOAD = 350 * 1024
 MAX_FORM_BYTES = 2 * 1024 * 1024
 MAX_STORED_IMAGE = 420 * 1024
 MAX_TEXT = 4000
+# A UTF-8 code point can take up to 12 bytes in a URL-encoded field.
+MAX_FORM_FIELD_BYTES = 64 * 1024
 PAGE_SIZE = 25
 PRIVATE = {'Cache-Control': 'private, no-store'}
 RequestId = Annotated[int, Path(ge=1, le=2**63 - 1)]
@@ -67,6 +69,13 @@ async def read_uploaded_images(form):
     return await run_in_threadpool(lambda: [_prepare_image(file) for file in data])
 
 
+def validate_message_text(body):
+    if len(body) > MAX_TEXT:
+        raise ValueError(f'Сократите текст до {MAX_TEXT} символов.')
+    if '\x00' in body:
+        raise ValueError('Удалите из текста недопустимые символы.')
+
+
 def _save_request(body, kind, contact, images):
     with db.connect_database() as conn:
         request_id, = conn.execute(
@@ -98,20 +107,27 @@ def _notify(request_id, *, moderation=False):
         return False
     token, chat_id, origin = settings
     table = 'event_moderation' if moderation else 'support_requests'
+    images_table = 'event_moderation_images' if moderation else 'support_images'
     path = 'moderation/' if moderation else ''
     url = f'https://pacersreg.ru/admin/support/{path}{request_id}'
     message = 'Соревнование на модерации' if moderation else 'Новое обращение'
     try:
         with db.connect_database() as conn:
-            pending = conn.execute(f'SELECT telegram_sent_at FROM {table} WHERE id = %s FOR UPDATE',
-                                   (request_id,)).fetchone()
+            pending = conn.execute(
+                f"""SELECT r.telegram_sent_at, r.body,
+                           (SELECT count(*) FROM {images_table} WHERE request_id = r.id)
+                    FROM {table} r WHERE r.id = %s FOR UPDATE OF r""", (request_id,),
+            ).fetchone()
             if pending is None or pending[0] is not None:
                 return pending is not None
+            _, body, image_count = pending
+            text = '\n\n'.join(part for part in (f'{message} №{request_id}', body, f'Фотографий: {image_count}') if part)
             response = httpx.post(
                 f'{origin}/bot{token}/sendMessage',
                 json={
                     'chat_id': chat_id,
-                    'text': f'{message} №{request_id}',
+                    'text': text,
+                    'link_preview_options': {'is_disabled': True},
                     'reply_markup': {'inline_keyboard': [[{'text': 'Открыть в реестре', 'url': url}]]},
                 },
                 timeout=3,
@@ -168,12 +184,13 @@ def create_support_router(templates):
         try:
             if int(request.headers.get('content-length', '0')) > MAX_FORM_BYTES:
                 raise ValueError('Вложения слишком большие. Откройте форму в браузере со сжатием изображений.')
-            async with request.form(max_files=MAX_FILES, max_fields=3, max_part_size=MAX_TEXT * 4) as form:
+            async with request.form(max_files=MAX_FILES, max_fields=3, max_part_size=MAX_FORM_FIELD_BYTES) as form:
                 body = str(form.get('body', '')).strip()
                 kind = str(form.get('contact_kind', ''))
                 contact = str(form.get('contact', '')).strip()
-                if not 1 <= len(body) <= MAX_TEXT or '\x00' in body:
-                    raise ValueError(f'Опишите вопрос или проблему. Максимум {MAX_TEXT} символов.')
+                if not body:
+                    raise ValueError('Опишите вопрос или проблему.')
+                validate_message_text(body)
                 normalized = _contact(kind, contact)
                 images = await read_uploaded_images(form)
             request_id = await run_in_threadpool(_save_request, body, kind, normalized, images)

@@ -140,7 +140,7 @@ def check_database() -> None:
             LIMIT 0""")
         connection.execute("SELECT score, comment FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
-        connection.execute("SELECT m.approved, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
+        connection.execute("SELECT m.approved, m.body, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
@@ -445,12 +445,9 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
                  for event in events.values())
 
 
-def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled, images=()):
+def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled, body='', images=()):
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
-    if action == 'submit' and not images:
-        raise ValueError('Прикрепите скриншот списка пейсмейкеров.')
-
     with connect_database() as connection:
         updated = connection.execute(
             """UPDATE events e SET target_time_type = %s, status = %s,
@@ -470,9 +467,9 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         if action != 'submit':
             return True, None
         request_id, = connection.execute(
-            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login)
-               VALUES (%s, %s, %s) RETURNING id""",
-            (event_id, account.id, updated[0]),
+            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login, body)
+               VALUES (%s, %s, %s, %s) RETURNING id""",
+            (event_id, account.id, updated[0], body),
         ).fetchone()
         with connection.cursor() as cursor:
             cursor.executemany(

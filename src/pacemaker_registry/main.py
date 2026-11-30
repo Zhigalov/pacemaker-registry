@@ -166,7 +166,7 @@ def _require_event_editor(account, event):
 
 def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
-                    target_time_type=None, draft_settings=False):
+                    target_time_type=None, draft_settings=False, body=""):
     try:
         draft_results = get_event_results(event) if not event.is_public and not draft_settings else ()
         rejection_reason = get_rejection_reason(event.id) if event.is_draft else None
@@ -177,7 +177,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         context={
             "event": event, "can_edit_event": event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, event),
             "draft_results": draft_results, "rejection_reason": rejection_reason,
-            "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD,
+            "body": body, "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
             "values": values if values is not None else asdict(event.formula),
             "defaults": asdict(default_event_rating(event.target_time_type)),
             "pace_values": pace_values if pace_values is not None else asdict(event.pace_formula),
@@ -242,15 +242,19 @@ async def update_draft(request: Request, event_id: int):
     if not event.is_draft:
         raise HTTPException(409, "Редактировать можно только черновик.")
     values = pace_values = enabled = target_time_type = error = None
+    body, images = "", ()
     try:
         if int(request.headers.get("content-length", "0")) > support.MAX_FORM_BYTES:
             raise ValueError("Скриншоты слишком большие. Уменьшите их и попробуйте ещё раз.")
-        async with request.form(max_files=support.MAX_FILES, max_fields=24, max_part_size=4096) as fields:
+        async with request.form(max_files=support.MAX_FILES, max_fields=24,
+                                max_part_size=support.MAX_FORM_FIELD_BYTES) as fields:
             action = fields.get("action")
             if action not in ("save", "publish", "submit"):
                 raise ValueError("Выберите действие.")
             if (action == "publish" and not account.is_admin) or (action == "submit" and account.is_admin):
                 raise HTTPException(403, "Это действие недоступно.")
+            if action == "submit":
+                body = str(fields.get("body", "")).strip()
             values = {key: str(fields.get(key, "")) for key in asdict(event.formula)}
             enabled = fields.get("splits_enabled") == "true"
             pace_values = {key: str(fields.get(key, "")) for key in asdict(event.pace_formula)} if enabled else None
@@ -260,9 +264,11 @@ async def update_draft(request: Request, event_id: int):
             target_time_type = selected_type
             if action != "save" and target_time_type is None:
                 raise ValueError("Выберите тип времени на флаге.")
-            images = await support.read_uploaded_images(fields) if action == "submit" else ()
-            if action == "submit" and not images:
-                raise ValueError("Приложите хотя бы один скриншот со списком пейсмейкеров.")
+            if action == "submit":
+                support.validate_message_text(body)
+                images = await support.read_uploaded_images(fields)
+                if not (body or images):
+                    raise ValueError("Добавьте текст или хотя бы одно изображение.")
         config = parse_event_rating(values)
         # Keep a default formula dynamic when only the flag type changed.
         if config == default_event_rating(target_time_type) or (event.rating_config is None and config == event.formula):
@@ -270,12 +276,12 @@ async def update_draft(request: Request, event_id: int):
         pace_config = parse_pace_rating(pace_values) if enabled else None
         updated, review_id = await run_in_threadpool(
             save_event_draft, event.id, account, target_time_type,
-            action=action, config=config, pace_config=pace_config, splits_enabled=enabled, images=images,
+            action=action, config=config, pace_config=pace_config, splits_enabled=enabled, body=body, images=images,
         )
     except StarletteHTTPException as exception:
         if exception.status_code != 400:
             raise
-        error, status_code = "Не удалось прочитать форму. Проверьте количество и размер скриншотов.", 422
+        error, status_code = "Не удалось прочитать форму. Проверьте длину текста и размер вложений.", 422
     except ValueError as exception:
         error, status_code = str(exception), 422
     except (PsycopgError, RuntimeError):
@@ -283,7 +289,7 @@ async def update_draft(request: Request, event_id: int):
     if error:
         return await run_in_threadpool(_event_response, request, event, values=values, pace_values=pace_values,
                                        splits_enabled=enabled, target_time_type=target_time_type, error=error,
-                                       draft_settings=True, status_code=status_code)
+                                       draft_settings=True, status_code=status_code, body=body[:support.MAX_TEXT])
     if not updated:
         raise HTTPException(409, "Черновик уже изменён. Обновите страницу.")
     if review_id is not None:

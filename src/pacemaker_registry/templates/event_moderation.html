@@ -12,15 +12,12 @@
   </header>
   {% if delivery == 'sent' %}<p class="event-success" role="status">Уведомление отправлено в Telegram.</p>{% endif %}
   {% if delivery == 'failed' %}<p class="error-message" role="alert">Уведомление не отправилось. Попробуйте ещё раз.</p>{% endif %}
-  <section class="event-editor">
-    <h2>Скриншоты команды</h2>
-    <ul class="support-attachments">
-      {% for position in entry.images %}
-      {% set url = '/admin/support/moderation/' ~ entry.id ~ '/images/' ~ position %}
-      <li><a href="{{ url }}" target="_blank" rel="noopener"><img src="{{ url }}" alt="Скриншот команды {{ position }}"></a></li>
-      {% endfor %}
-    </ul>
+  {% if entry.body or entry.images %}
+  <section class="event-editor support-message">
+    <h2>Материалы для модерации</h2>
+    {% with images_url='/admin/support/moderation/' ~ entry.id ~ '/images' %}{% include '_request_content.html' %}{% endwith %}
   </section>
+  {% endif %}
   {% if entry.decided_at %}
   <section class="event-editor support-resolution">
     <h2>{{ 'Одобрено и опубликовано' if entry.approved else 'Отклонено' }}</h2>

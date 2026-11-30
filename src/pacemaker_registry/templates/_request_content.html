@@ -1,0 +1,9 @@
+{% if entry.body %}<p class="support-text">{{ entry.body }}</p>{% endif %}
+{% if entry.images %}
+<ul class="support-attachments" aria-label="Вложения">
+  {% for position in entry.images %}
+  {% set url = images_url ~ '/' ~ position %}
+  <li><a href="{{ url }}" target="_blank" rel="noopener noreferrer"><img src="{{ url }}" alt="Открыть изображение {{ position }}" loading="lazy"></a></li>
+  {% endfor %}
+</ul>
+{% endif %}

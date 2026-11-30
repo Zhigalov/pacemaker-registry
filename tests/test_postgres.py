@@ -66,7 +66,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0004_accounts.sql', '0005_account_identity.sql', '0006_profile_link.sql', '0007_account_names.sql', '0008_roles.sql',
         '0009_flag_time_seconds.sql', '0010_event_splits_enabled.sql', '0011_pacemaker_reviews.sql',
         '0012_reviews_without_event.sql', '0013_profile_donation_url.sql', '0014_event_status.sql', '0015_support_requests.sql',
-        '0016_event_moderation.sql',
+        '0016_event_moderation.sql', '0017_event_moderation_body.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -939,7 +939,9 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert telegram.call_count == 2
     assert telegram.call_args.args == ('https://pacersreg-test.workers.dev/bot123:fake-test-token/sendMessage',)
     payload = telegram.call_args.kwargs['json']
-    assert payload == {'chat_id': '-100123456', 'text': f'Новое обращение №{request_id}',
+    assert payload == {'chat_id': '-100123456',
+        'text': f"Новое обращение №{request_id}\n\n{data['body']}\n\nФотографий: 5",
+        'link_preview_options': {'is_disabled': True},
         'reply_markup': {'inline_keyboard': [[{'text': 'Открыть в реестре', 'url': 'https://pacersreg.ru' + path}]]}}
     assert client.post(path + '/close', data={'resolution': '   '}, headers=origin).status_code == 422
     resolution = 'Исправили отображение.'
@@ -974,7 +976,8 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert f'href="{path}"' in client.get('/admin/support?status=closed&page=2').text
 
 
-def test_event_moderation_workflow(database, admin_session, monkeypatch):
+@pytest.mark.parametrize('attach_on_resubmit', [False, True])
+def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_on_resubmit):
     from io import BytesIO
     from unittest.mock import Mock
 
@@ -1016,9 +1019,12 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch):
     client = TestClient(main.app, follow_redirects=False)
 
     assert client.post(draft, data=dict(payload, action='publish')).status_code == 403
-    missing = client.post(draft, data=payload)
-    assert missing.status_code == 422 and 'хотя бы один скриншот' in missing.text
-    assert client.post(draft, data=payload, files={'images': ('bad.png', b'bad', 'image/png')}).status_code == 422
+    missing = client.post(draft, data=dict(payload, body=' \n '))
+    assert missing.status_code == 422 and 'Добавьте текст или хотя бы одно изображение.' in missing.text
+    invalid = client.post(draft, data=dict(payload, body='Текст заявки'),
+                          files={'images': ('bad.png', b'bad', 'image/png')})
+    assert invalid.status_code == 422 and '>Текст заявки</textarea>' in invalid.text
+    assert client.post(draft, data=dict(payload, body='я' * (support.MAX_TEXT + 1))).status_code == 422
     assert db.get_event(event_id).is_draft and telegram.call_count == 0
 
     response = client.post(draft, data=payload, files=files)
@@ -1057,7 +1063,7 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch):
     assert client.post(review + '/notify').headers['location'].endswith('?delivery=sent')
     assert telegram.call_count == 2
     notification = telegram.call_args.kwargs['json']
-    assert notification['text'] == f'Соревнование на модерации №{review_id}'
+    assert notification['text'] == f'Соревнование на модерации №{review_id}\n\nФотографий: 1'
     assert notification['reply_markup']['inline_keyboard'][0][0]['url'] == 'https://pacersreg.ru' + review
     with database() as connection:
         assert connection.execute('SELECT telegram_sent_at IS NOT NULL FROM event_moderation').fetchone() == (True,)
@@ -1074,11 +1080,22 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch):
     assert reason in client.get(page).text
     telegram.side_effect = None
     telegram.return_value = httpx.Response(200, json={'ok': True})
-    assert client.post(draft, data=payload, files=files).status_code == 303
+    body = 'Список команды <текст>\n' + 'я' * (support.MAX_TEXT - len('Список команды <текст>\n'))
+    attachments = list(files.items()) * 2 if attach_on_resubmit else None
+    assert client.post(draft, data=dict(payload, body=body), files=attachments).status_code == 303
     with database() as connection:
-        new_id, = connection.execute('SELECT id FROM event_moderation WHERE decided_at IS NULL').fetchone()
+        new_id, stored_text = connection.execute('SELECT id, body FROM event_moderation WHERE decided_at IS NULL').fetchone()
+        assert stored_text == body
+    notification = telegram.call_args.kwargs['json']
+    image_count = 2 if attach_on_resubmit else 0
+    assert notification['text'] == f'Соревнование на модерации №{new_id}\n\n{body}\n\nФотографий: {image_count}'
+    assert len(notification['text']) <= 4096
     actor = admin
-    assert client.post(f'{inbox}/moderation/{new_id}/decision', data={'action': 'approve'}).status_code == 303
+    new_review = f'{inbox}/moderation/{new_id}'
+    detail = client.get(new_review).text
+    assert 'Список команды &lt;текст&gt;' in detail
+    assert detail.count('alt="Открыть изображение ') == image_count
+    assert client.post(new_review + '/decision', data={'action': 'approve'}).status_code == 303
     actor = None
     assert 'Опубликовано' in client.get(page).text
     assert db.load_registry(event_id=event_id).result_count == 2

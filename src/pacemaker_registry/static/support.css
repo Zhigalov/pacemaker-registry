@@ -20,8 +20,8 @@
 .support-form > .button { justify-self: start; }
 .support-contact { display: grid; gap: .75rem; grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr); }
 .support-contact label { display: grid; gap: .35rem; align-content: start; min-width: 0; }
-.support-file-picker { position: relative; cursor: pointer; }
-.support-file-picker input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.support-form .support-file-picker { display: inline-flex; position: relative; cursor: pointer; }
+.support-file-picker input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .support-file-picker:focus-within { outline: 2px solid #176f59; outline-offset: 2px; }
 .support-file-hint { margin: .35rem 0 0; }
 .support-file-list { margin: .35rem 0 0; padding-left: 1.15rem; overflow-wrap: anywhere; font-size: .85rem; }
@@ -62,8 +62,7 @@
   .support-entries a > .event-status { grid-row: 1; grid-column: 2; }
   .support-entries a > .support-date { grid-column: 1 / -1; }
 }
-.moderation-proof .event-note { margin: .4rem 0 .7rem; }
-.moderation-proof [hidden] { display: none; }
+.moderation-proof > .event-note { margin: 0; }
 .moderation-decision { display: grid; gap: .8rem; justify-items: start; }
 .moderation-decision details { width: 100%; }
 .moderation-decision .support-form { margin-top: .65rem; }

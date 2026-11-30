@@ -17,8 +17,7 @@
   {% else %}
   {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
   <form class="event-editor support-form" method="post" action="/support" enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}">
-    <label for="support-body">Текст обращения</label>
-    <textarea id="support-body" name="body" rows="6" maxlength="{{ max_text }}" required>{{ body }}</textarea>
+    {% with message_label='Текст обращения', message_rows=6, message_required=true %}{% include '_message_text.html' %}{% endwith %}
     <div class="support-contact">
       <label for="support-channel">Куда ответить
         <span class="registry-filter-select"><select id="support-channel" name="contact_kind">

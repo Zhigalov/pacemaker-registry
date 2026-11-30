@@ -112,10 +112,11 @@
 {% endif %}
 {% if draft_settings %}
   {% if not signed_in_account.is_admin %}
-  <section class="event-editor moderation-proof">
-    <h2>Скриншоты команды</h2>
-    <p class="event-note">Приложите опубликованный организатором список пейсмейкеров, чтобы администратор мог сверить весь состав.</p>
-    {% with image_label='Прикрепить скриншоты' %}{% include '_image_upload.html' %}{% endwith %}
+  <section class="event-editor support-form moderation-proof" aria-labelledby="moderation-proof-title">
+    <h2 id="moderation-proof-title">Материалы для модерации</h2>
+    <p class="event-note">Добавьте текст со списком команды или ссылкой на него. Можно приложить изображения вместо текста или вместе с ним.</p>
+    {% with message_label='Комментарий к заявке', message_rows=3, message_required=false %}{% include '_message_text.html' %}{% endwith %}
+    {% include '_image_upload.html' %}
     <p class="error-message" data-support-error role="alert" hidden></p>
   </section>
   {% endif %}
