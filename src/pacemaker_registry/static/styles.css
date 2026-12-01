@@ -1259,7 +1259,8 @@ tbody tr:hover { background: #fbfcfc; }
 .event-preview h2 { font-size: 1.05rem; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
 .event-preview h2 a { color: #176f59; text-decoration: none; }
 .event-preview h2 a:hover { text-decoration: underline; }
-.event-preview-meta { display: flex; flex-wrap: wrap; gap: .1rem .85rem; margin: .2rem 0 0; overflow-wrap: anywhere; }
+.event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .85rem; margin: .2rem 0 0; overflow-wrap: anywhere; }
+.event-heading .event-meta { margin-top: .45rem; }
 .event-preview-tiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
 .event-preview-tile { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.1rem; padding: .3rem .55rem; border-radius: 8px; font-size: .8rem; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .event-preview-count { background: #e9f5ef; color: #176f59; text-decoration: none; }
@@ -1449,7 +1450,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   line-height: 1.5;
 }
 .event-status--draft { background: #fcf0d6; color: #78520e; }
-.event-preview-meta { align-items: center; }
 .event-status-filter { gap: .3rem; margin-bottom: .85rem; }
 .event-status-filter a { padding: .35rem .65rem; border-radius: .55rem; color: #52635c; font-size: .85rem; text-decoration: none; }
 .event-status-filter a[aria-current], .event-status-filter a:hover { background: #e4f1eb; color: #176f59; }

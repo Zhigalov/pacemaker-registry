@@ -170,6 +170,7 @@ async def test_events_list_links_to_settings_and_participants(monkeypatch):
         assert '<span><strong>8,8</strong> / 10</span>' in response.text
         assert '<span><strong>0,0</strong> / 10</span>' in response.text
         assert 'data-sort-key="rating" aria-pressed="true"' in response.text
+        assert 'data-sort-key="date" aria-pressed="false">По дате соревнования' in response.text
         assert response.text.index('href="/events/1"') < response.text.index('href="/events/2"') < response.text.index('href="/events/3"')
         for rating in (8.75, 0.0):
             assert f'class="event-preview-tile event-preview-rating" style="{rating_color_style(rating)}"' in response.text

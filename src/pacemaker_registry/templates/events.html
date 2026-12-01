@@ -22,6 +22,7 @@
       <summary aria-controls="events-list"><span class="visually-hidden">Сортировка: </span><span data-sort-label>По баллу</span></summary>
       <div class="events-sort-options" role="group" aria-label="Порядок сортировки">
         <button type="button" data-sort-key="rating" aria-pressed="true">По баллу</button>
+        <button type="button" data-sort-key="date" aria-pressed="false">По дате соревнования</button>
         <button type="button" data-sort-key="name" aria-pressed="false">По названию</button>
         <button type="button" data-sort-key="participants" aria-pressed="false">По числу участников</button>
       </div>
@@ -45,11 +46,8 @@
       <header class="event-preview-heading">
         <div>
           <h2><a href="/events/{{ event.id }}" data-event-name>{{ event.name }}</a></h2>
-          <p class="event-note event-preview-meta">
-            {% if event.event_date %}
-            <span>{% if not event.held_on %}Добавлено {% endif %}<time datetime="{{ event.event_date.isoformat() }}">{{ event.event_date.strftime('%d.%m.%Y') }}</time></span>
-            {% endif %}
-            {% if event.city %}<span>{{ event.city }}</span>{% endif %}
+          <p class="event-note event-meta">
+            {% include '_event_metadata.html' %}
             <span class="event-status{% if not event.is_public %} event-status--draft{% endif %}">{{ event.status_label }}</span>
             {% if event.target_time_type == 'sub_minute' %}<span>Саб-минута</span>{% elif event.target_time_type == 'round' %}<span>Ровное время</span>{% endif %}
             <span>{% if event.splits_enabled %}Отсечки учитываются{% else %}Отсечки отключены{% endif %}</span>

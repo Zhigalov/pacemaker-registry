@@ -77,6 +77,9 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
 
 
 def test_event_metadata_backfill_and_added_date_fallback(database):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
     with database() as connection:
         connection.execute((migrate.MIGRATIONS_DIR / '0001_baseline.sql').read_text())
         connection.execute("""INSERT INTO events (source_event_id, name, created_at) VALUES
@@ -92,6 +95,14 @@ def test_event_metadata_backfill_and_added_date_fallback(database):
     assert unknown.event_date == unknown.added_on == date(2026, 11, 2)
     assert unknown.held_on is None
     assert unknown.city is None
+    with TestClient(app) as client:
+        page = client.get(f'/events/{marathon.id}')
+        assert page.status_code == 200
+        assert '<time datetime="2026-09-26">26.09.2026</time>' in page.text
+        assert '<span>Москва</span>' in page.text
+        page = client.get(f'/events/{unknown.id}')
+        assert page.status_code == 200
+        assert 'Добавлено <time datetime="2026-11-02">02.11.2026</time>' in page.text
 
 
 def test_readiness_rejects_unmigrated_database_without_changing_it(database):

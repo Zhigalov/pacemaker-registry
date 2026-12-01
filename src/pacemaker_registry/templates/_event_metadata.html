@@ -1,0 +1,4 @@
+{% if event.event_date %}
+<span>{% if not event.held_on %}Добавлено {% endif %}<time datetime="{{ event.event_date.isoformat() }}">{{ event.event_date.strftime('%d.%m.%Y') }}</time></span>
+{% endif %}
+{% if event.city %}<span>{{ event.city }}</span>{% endif %}

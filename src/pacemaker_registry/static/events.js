@@ -36,6 +36,11 @@
   const empty = document.querySelector('[data-events-empty]');
   const normalize = value => value.toLocaleLowerCase('ru').replaceAll('ё', 'е');
   const collator = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
+  const sortComparators = {
+    rating: (a, b) => b.rating - a.rating,
+    participants: (a, b) => b.participants - a.participants,
+    date: (a, b) => b.date.localeCompare(a.date),
+  };
   const rows = Array.from(list.querySelectorAll('[data-event-row]'), row => ({
     row,
     name: normalize(row.querySelector('[data-event-name]').textContent),
@@ -47,7 +52,8 @@
 
   function sortEvents() {
     const key = options.find(option => option.getAttribute('aria-pressed') === 'true').dataset.sortKey;
-    rows.sort((a, b) => (key === 'name' ? 0 : b[key] - a[key]) || collator.compare(a.name, b.name));
+    const compare = sortComparators[key];
+    rows.sort((a, b) => compare?.(a, b) || collator.compare(a.name, b.name));
     list.append(...rows.map(({ row }) => row));
   }
 
