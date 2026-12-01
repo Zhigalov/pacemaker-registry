@@ -3,6 +3,7 @@
 {% block title %}Соревнования — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('events.js') }}" defer></script>
+<script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
 {% endblock %}
 {% block content %}
 <section class="event-heading event-directory-heading">
@@ -54,10 +55,10 @@
             <span class="event-status{% if event.is_outdated %} event-status--outdated{% elif not event.is_public %} event-status--draft{% endif %}">{{ 'Устаревшее' if event.is_outdated else event.status_label }}</span>
             {% set target = {'sub_minute': ('0:39', 'Саб-минута'), 'round': ('0:40', 'Ровное время')}.get(event.target_time_type) %}
             {% if target %}
-            <span class="event-format-icon" role="img" aria-label="Время на флаге · {{ target[1] }}" title="{{ target[1] }}">{{ icon('target') }}{{ target[0] }}</span>
+            <span class="event-format-icon" tabindex="0" role="img" aria-label="Время на флаге · {{ target[1] }}" data-tooltip="{{ target[1] }} на флаге, например {{ target[0] }}">{{ icon('target') }}{{ target[0] }}</span>
             {% endif %}
             {% set splits_label = 'Отсечки учитываются' if event.splits_enabled else 'Отсечки отключены' %}
-            <span class="event-format-icon{% if not event.splits_enabled %} event-format-icon--off{% endif %}" role="img" aria-label="{{ splits_label }}" title="{{ splits_label }}">{{ icon('pace') }}</span>
+            <span class="event-format-icon{% if not event.splits_enabled %} event-format-icon--off{% endif %}" tabindex="0" role="img" aria-label="{{ splits_label }}" data-tooltip="{{ 'Оценка темпа по отсечкам включена' if event.splits_enabled else 'Оценка темпа по отсечкам отключена' }}">{{ icon('pace') }}</span>
           </p>
         </div>
         <div class="event-preview-tiles">

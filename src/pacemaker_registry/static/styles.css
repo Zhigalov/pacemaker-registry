@@ -692,7 +692,10 @@ tbody tr:hover { background: #fbfcfc; }
 .filter-label-hint { position: relative; width: fit-content; }
 .filter-label-hint label { cursor: help; text-decoration: underline dotted #a8b8b0; text-underline-offset: .25em; }
 .filter-label-hint label:focus-visible { outline: 2px solid #176f59; outline-offset: 4px; border-radius: 2px; }
-.filter-hint { position: absolute; z-index: 5; left: 0; bottom: calc(100% + .55rem); width: max-content; max-width: min(18rem, 85vw); padding: .6rem .8rem; border-radius: .6rem; background: #263b32; color: #fff; font-size: .8rem; line-height: 1.4; box-shadow: 0 4px 16px #17231f20; visibility: hidden; opacity: 0; pointer-events: none; }
+.filter-hint, .icon-tooltip { width: max-content; max-width: min(18rem, 85vw); padding: .6rem .8rem; border-radius: .6rem; background: #263b32; color: #fff; font-size: .8rem; line-height: 1.4; box-shadow: 0 4px 16px #17231f20; }
+.filter-hint { position: absolute; z-index: 5; left: 0; bottom: calc(100% + .55rem); visibility: hidden; opacity: 0; pointer-events: none; }
+.icon-tooltip { position: fixed; z-index: 40; }
+.event-format-icon:focus-visible { outline: 2px solid #176f59; outline-offset: 2px; }
 .filter-label-hint:hover .filter-hint,
 .registry-filter-field--count:focus-within .filter-hint { visibility: visible; opacity: 1; }
 .pacemaker-event-count { display: block; font-size: .72rem; color: #71807b; margin-top: .2rem; }
@@ -1461,6 +1464,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   background: currentColor;
   box-shadow: 0 0 0 1px #f1f4f3;
   transform: rotate(-45deg);
+  pointer-events: none;
   content: "";
 }
 .event-status-filter { gap: .3rem; margin-bottom: .85rem; }

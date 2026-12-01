@@ -178,10 +178,10 @@ async def test_events_list_links_to_settings_and_participants(monkeypatch):
         for rating in (8.75, 0.0):
             assert f'class="event-preview-tile event-preview-rating" style="{rating_color_style(rating)}"' in response.text
         assert 'Балл команды' not in response.text
-        assert 'title="Ровное время"><svg' in response.text and '</svg>0:40</span>' in response.text
-        assert 'title="Саб-минута"><svg' in response.text and '</svg>0:39</span>' in response.text
-        assert 'class="event-format-icon" role="img" aria-label="Отсечки учитываются"' in response.text
-        assert 'class="event-format-icon event-format-icon--off" role="img" aria-label="Отсечки отключены"' in response.text
+        assert 'data-tooltip="Ровное время на флаге, например 0:40"><svg' in response.text
+        assert 'data-tooltip="Саб-минута на флаге, например 0:39"><svg' in response.text
+        assert 'aria-label="Отсечки учитываются" data-tooltip="Оценка темпа по отсечкам включена"' in response.text
+        assert 'aria-label="Отсечки отключены" data-tooltip="Оценка темпа по отсечкам отключена"' in response.text
         assert response.text.count('/static/result-icons.svg#pace') == len(events)
         assert 'placeholder="Поиск"' in response.text
         monkeypatch.setattr("pacemaker_registry.main.list_events", lambda *_: ())
