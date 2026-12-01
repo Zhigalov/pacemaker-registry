@@ -178,7 +178,11 @@ async def test_events_list_links_to_settings_and_participants(monkeypatch):
         for rating in (8.75, 0.0):
             assert f'class="event-preview-tile event-preview-rating" style="{rating_color_style(rating)}"' in response.text
         assert 'Балл команды' not in response.text
-        assert 'Отсечки отключены' in response.text
+        assert 'title="Ровное время"><svg' in response.text and '</svg>0:40</span>' in response.text
+        assert 'title="Саб-минута"><svg' in response.text and '</svg>0:39</span>' in response.text
+        assert 'class="event-format-icon" role="img" aria-label="Отсечки учитываются"' in response.text
+        assert 'class="event-format-icon event-format-icon--off" role="img" aria-label="Отсечки отключены"' in response.text
+        assert response.text.count('/static/result-icons.svg#pace') == len(events)
         assert 'placeholder="Поиск"' in response.text
         monkeypatch.setattr("pacemaker_registry.main.list_events", lambda *_: ())
         response = await client.get("/events")

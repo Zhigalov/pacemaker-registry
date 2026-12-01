@@ -1438,7 +1438,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   gap: .45rem .75rem;
 }
 .event-title-row h1 { margin: 0; }
-.event-status {
+.event-status, .event-format-icon {
   display: inline-block;
   width: fit-content;
   padding: .15rem .5rem;
@@ -1450,6 +1450,19 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   line-height: 1.5;
 }
 .event-status--draft { background: #fcf0d6; color: #78520e; }
+.event-format-icons { display: inline-flex; gap: .3rem; }
+.event-format-icon { display: inline-flex; align-items: center; justify-content: center; gap: .22rem; font-variant-numeric: tabular-nums; }
+.event-format-icon--off { position: relative; background: #f1f4f3; color: #5c6e65; }
+.event-format-icon--off::after {
+  position: absolute;
+  width: 1rem;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #f1f4f3;
+  transform: rotate(-45deg);
+  content: "";
+}
 .event-status-filter { gap: .3rem; margin-bottom: .85rem; }
 .event-status-filter a { padding: .35rem .65rem; border-radius: .55rem; color: #52635c; font-size: .85rem; text-decoration: none; }
 .event-status-filter a[aria-current], .event-status-filter a:hover { background: #e4f1eb; color: #176f59; }
