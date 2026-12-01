@@ -31,6 +31,7 @@ class ScoredResult:
     first_name: str = ""
     avatar_key: str | None = None
     total_result_count: int = 0
+    recent_result_count: int = 0
     actual_pace: str | None = None
     source_url: str = ""
     checkpoints: tuple = ()
@@ -157,12 +158,17 @@ def _format_time_difference(seconds: int) -> str:
 def _sort_pacemakers(
     pacemakers: list[RegistryPacemaker], *, filtered_count: bool = False,
 ) -> tuple[RegistryPacemaker, ...]:
+    def performances_for_tiebreak(pacemaker):
+        if filtered_count:
+            return len(pacemaker.results)
+        return pacemaker.recent_result_count if pacemaker.recent_result_count is not None else pacemaker.performance_count
+
     return tuple(
         sorted(
             pacemakers,
             key=lambda pacemaker: (
                 -float(format(pacemaker.rating, ".1f")),
-                -(len(pacemaker.results) if filtered_count else pacemaker.performance_count),
+                -performances_for_tiebreak(pacemaker),
                 pacemaker.mean_finish_deviation,
                 pacemaker.full_name.casefold(),
                 pacemaker.id,

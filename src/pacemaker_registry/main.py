@@ -124,6 +124,10 @@ def home(
             distance_km=filters.distance_km, search=filters.q, page=page,
             rating_formula=RANKING_FORMULAS[filters.formula][1], city_id=filters.city_id or None,
         )
+        if not fragment and filters.event_id and registry.selected_event_id is None:
+            event = get_event(filters.event_id)
+            if event is not None and event.is_outdated:
+                return RedirectResponse(f"/events/{event.id}#team", status_code=302)
     except (PsycopgError, RuntimeError):
         if fragment:
             raise HTTPException(503, "Не удалось загрузить следующую страницу.")
@@ -169,10 +173,10 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, body=None):
     try:
-        draft_results = get_event_results(event) if not event.is_public and not draft_settings else ()
+        team_results = get_event_results(event) if (not event.is_public or event.is_outdated) and not draft_settings else ()
         moderation = get_latest_moderation(event.id) if not event.is_public else None
     except (PsycopgError, RuntimeError) as error:
-        raise HTTPException(503, "Не удалось загрузить результаты черновика.") from error
+        raise HTTPException(503, "Не удалось загрузить результаты соревнования.") from error
     pending = moderation and not (moderation["decided_at"] or moderation["withdrawn_at"])
     if body is None and draft_settings and moderation and moderation["withdrawn_at"]:
         body = moderation["body"]
@@ -180,7 +184,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         request=request, name="event.html",
         context={
             "event": event, "can_edit_event": event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, event),
-            "draft_results": draft_results,
+            "team_results": team_results,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
             "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
             "body": body or "", "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
@@ -212,7 +216,7 @@ def about_page(request: Request):
 
 
 @app.get("/events", response_class=HTMLResponse)
-def events_page(request: Request, status: EventStatus | Literal["all"] = "all"):
+def events_page(request: Request, status: EventStatus | Literal["all", "current", "outdated"] = "current"):
     account = auth.request_account(request)
     try:
         events = list_events(account, None if status == "all" else status)
@@ -381,7 +385,8 @@ def _result_response(request, details, filters, *,
             "source_url": source_url, "source_event_url": source_event_url,
             "finish_config": asdict(details.event.formula),
             "pace_config": asdict(details.event.pace_formula),
-            "back_url": f"/events/{details.event.id}#team" if not details.event.is_public else filters.url(), "filters": filters,
+            "back_url": f"/events/{details.event.id}#team" if not details.event.is_public or details.event.is_outdated else filters.url(),
+            "filters": filters,
             "edit_url": filters.url(f"/results/{details.result.id}/target-time"),
             "target_time_value": details.result.target_time_display if target_time is None else target_time,
             "error": error, "saved": saved,

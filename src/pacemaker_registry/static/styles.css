@@ -1259,7 +1259,7 @@ tbody tr:hover { background: #fbfcfc; }
 .event-preview h2 { font-size: 1.05rem; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
 .event-preview h2 a { color: #176f59; text-decoration: none; }
 .event-preview h2 a:hover { text-decoration: underline; }
-.event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .85rem; margin: .2rem 0 0; overflow-wrap: anywhere; }
+.event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .2rem 0 0; overflow-wrap: anywhere; }
 .event-heading .event-meta { margin-top: .45rem; }
 .event-preview-tiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
 .event-preview-tile { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.1rem; padding: .3rem .55rem; border-radius: 8px; font-size: .8rem; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1392,7 +1392,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 @media (max-width: 520px) {
   .event-preview { padding-inline: .7rem; }
   .event-preview-heading { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
-  .event-preview-tiles { gap: .3rem; }
   .event-preview-tile { gap: .25rem; padding-inline: .3rem; font-size: .75rem; }
 }
 @media (max-width: 520px) {
@@ -1441,6 +1440,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .event-status, .event-format-icon {
   display: inline-block;
   width: fit-content;
+  min-height: 1.45rem;
   padding: .15rem .5rem;
   border-radius: .4rem;
   background: #e8f3ed;
@@ -1450,9 +1450,9 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   line-height: 1.5;
 }
 .event-status--draft { background: #fcf0d6; color: #78520e; }
-.event-format-icons { display: inline-flex; gap: .3rem; }
 .event-format-icon { display: inline-flex; align-items: center; justify-content: center; gap: .22rem; font-variant-numeric: tabular-nums; }
-.event-format-icon--off { position: relative; background: #f1f4f3; color: #5c6e65; }
+.event-status--outdated, .event-format-icon--off { background: #f1f4f3; color: #5c6e65; }
+.event-format-icon--off { position: relative; }
 .event-format-icon--off::after {
   position: absolute;
   width: 1rem;

@@ -105,6 +105,62 @@ def test_event_metadata_backfill_and_added_date_fallback(database):
         assert 'Добавлено <time datetime="2026-11-02">02.11.2026</time>' in page.text
 
 
+def test_annual_ranking_and_outdated_events(database):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    for name, key, title, distance, finish in (
+        ('Alpha Runner', 'boundary', 'Год назад', '10', '00:50:00'),
+        ('Alpha Runner', 'old', 'Прошлый старт', '42.2', '01:05:00'),
+        ('Alpha Runner', 'old-undated', 'Старый без даты', '10', '01:05:00'),
+        ('Solo Runner', 'old', 'Прошлый старт', '42.2', '00:50:00'),
+        ('Zebra Runner', 'boundary', 'Год назад', '10', '00:50:00'),
+        ('Zebra Runner', 'recent-undated', 'Новый без даты', '10', '00:50:00'),
+    ):
+        assert save_published_result(sample(athlete_name=name, source_event_id=key, event_name=title,
+                                            distance_km=distance, chip_time=finish, checkpoints=()), '00:50')
+    with database() as connection:
+        cutoff, = connection.execute(
+            "SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - INTERVAL '1 year')::date",
+        ).fetchone()
+        connection.execute("""UPDATE events SET held_on = %s, created_at = now() - INTERVAL '2 years'
+                              WHERE source_event_id = 'boundary'""", (cutoff,))
+        connection.execute("UPDATE events SET held_on = %s::date - 1 WHERE source_event_id = 'old'", (cutoff,))
+        connection.execute("UPDATE events SET created_at = now() - INTERVAL '2 years' WHERE source_event_id = 'old-undated'")
+
+    registry = db.load_registry()
+    assert [p.full_name for p in registry.pacemakers] == ['Zebra Runner', 'Alpha Runner']
+    assert {event.name for event in registry.events} == {'Год назад', 'Новый без даты'}
+    assert registry.distances == ('10',)
+    assert registry.result_count == 3
+    _, alpha = registry.pacemakers
+    assert alpha.rating == 10 and alpha.performance_count == 3
+    assert db.load_registry(min_events=3).pacemakers == (alpha,)
+    profile = db.get_pacemaker_profile(alpha.id, include_rank=True)
+    assert profile.rank == 2 and profile.rating == 10 and len(profile.results) == 3
+
+    old, undated = sorted(db.list_events(status='outdated'), key=lambda event: event.source_event_id)
+    assert [old.source_event_id, undated.source_event_id] == ['old', 'old-undated']
+    assert old.is_public and old.is_outdated and undated.is_outdated
+    solo = next(result.pacemaker_id for result in db.get_event_results(old) if result.last_name == 'Solo')
+    solo_profile = db.get_pacemaker_profile(solo, include_rank=True)
+    assert solo_profile.rank is None and solo_profile.rating is None and len(solo_profile.results) == 1
+
+    with TestClient(app) as client:
+        current = client.get('/events')
+        assert 'Год назад' in current.text and 'Прошлый старт' not in current.text
+        assert 'href="/events?status=outdated">Устаревшие</a>' in current.text
+        archive = client.get('/events?status=outdated')
+        assert 'Год назад' not in archive.text and 'Прошлый старт' in archive.text
+        destination = f'/events/{old.id}#team'
+        assert f'href="{destination}"' in archive.text
+        redirect = client.get(f'/?event_id={old.id}', follow_redirects=False)
+        assert redirect.status_code == 302 and redirect.headers['Location'] == destination
+        detail = client.get(f'/events/{old.id}')
+        assert 'id="team"' in detail.text and 'Solo Runner' in detail.text
+
+
 def test_readiness_rejects_unmigrated_database_without_changing_it(database):
     with pytest.raises(psycopg.errors.UndefinedTable):
         db.check_database()

@@ -25,6 +25,19 @@ PUBLIC_PACEMAKER = """(p.account_id IS NOT NULL
                WHERE rr.pacemaker_id = p.id AND e.status = 'available')
     OR NOT EXISTS (SELECT 1 FROM race_results rr WHERE rr.pacemaker_id = p.id))"""
 
+EVENT_YEAR_CUTOFF = "((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - INTERVAL '1 year')::date"
+
+
+def _event_added_on(alias):
+    return f"({alias}.created_at AT TIME ZONE 'Europe/Moscow')::date"
+
+
+def _recent_event(alias):
+    return f"COALESCE({alias}.held_on, {_event_added_on(alias)}) >= {EVENT_YEAR_CUTOFF}"
+
+
+EVENT_IS_OUTDATED = f"(e.status = 'available' AND NOT ({_recent_event('e')}))"
+
 
 def _read_rows(connection, query, parameters=()):
     with connection.cursor(row_factory=dict_row) as cursor:
@@ -38,16 +51,19 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         SELECT jsonb_agg(jsonb_build_object('segment_distance_km', point->'segment_distance_km',
                                            'pace_per_km', point->'pace_per_km'))
         FROM jsonb_array_elements(rr.checkpoints) AS point), '[]'::jsonb) ELSE '[]'::jsonb END"""
-    event_fields = "" if events is not None else """, e.name AS event_name, e.target_time_type,
-        e.rating_config, e.pace_rating_config, e.splits_enabled, e.captain_account_id, e.status"""
+    event_fields = "" if events is not None else f""", e.name AS event_name, e.target_time_type,
+        e.rating_config, e.pace_rating_config, e.splits_enabled, e.captain_account_id, e.status,
+        {EVENT_IS_OUTDATED} AS is_outdated"""
     detail_fields = ", rr.pace AS actual_pace, rr.source_url" if details else ""
     query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time,
         {checkpoints} AS checkpoints,
         p.id AS pacemaker_id, p.last_name, p.first_name, p.avatar_key, COALESCE(history.total_result_count, 0) AS total_result_count,
+        COALESCE(history.recent_result_count, 0) AS recent_result_count,
         e.id AS event_id {event_fields} {detail_fields}
         FROM race_results rr JOIN events e ON e.id = rr.event_id
         JOIN pacemakers p ON p.id = rr.pacemaker_id
-        LEFT JOIN (SELECT r.pacemaker_id, count(*) AS total_result_count FROM race_results r
+        LEFT JOIN (SELECT r.pacemaker_id, count(*) AS total_result_count,
+                   count(*) FILTER (WHERE {_recent_event('visible')}) AS recent_result_count FROM race_results r
                    JOIN events visible ON visible.id = r.event_id AND visible.status = 'available'
                    GROUP BY r.pacemaker_id) history ON history.pacemaker_id = p.id"""
     if not include_drafts:
@@ -66,7 +82,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
             row['id'], events[event_id], row['distance_km'], row['target_time'], row['chip_time'],
             row.get('actual_pace'), row['checkpoints'], details=details, source_url=row.get('source_url', ''),
             **{key: row[key] for key in ('pacemaker_id', 'last_name', 'first_name',
-                                        'avatar_key', 'total_result_count')},
+                                        'avatar_key', 'total_result_count', 'recent_result_count')},
         ))
     return results
 
@@ -165,13 +181,14 @@ def get_pacemaker_profile(pacemaker_id: int, *,
             results = _read_results(
                 connection, ('p.id = %s',), (pacemaker_id,), order="rr.created_at DESC, rr.id DESC",
             )
-        if include_rank and results:
-            ranked = _rank_pacemakers(_read_results(connection), rating_formula)
+        recent_results = [result for result in results if not result.event.is_outdated]
+        if include_rank and recent_results:
+            ranked = _rank_pacemakers(_read_results(connection, (_recent_event('e'),)), rating_formula)
             rank = next(position for position, pacer in enumerate(ranked, 1) if pacer.id == pacemaker_id)
     return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=tuple(row['achievements']),
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
-                            rating=pacemaker_rating(results, rating_formula), rank=rank)
+                            rating=pacemaker_rating(recent_results, rating_formula), rank=rank)
 
 
 def _city_options(connection):
@@ -236,7 +253,7 @@ def _rank_pacemakers(results, rating_formula):
         pacemakers.append(RegistryPacemaker(
             pid, f"{first.last_name} {first.first_name}", first.last_name[0] + first.first_name[0],
             pacemaker_rating(performances, rating_formula), tuple(performances),
-            first.total_result_count, first.avatar_key,
+            first.total_result_count, first.avatar_key, recent_result_count=first.recent_result_count,
         ))
     return _sort_pacemakers(pacemakers, filtered_count=rating_formula is median_rating)
 
@@ -256,10 +273,10 @@ def load_registry(
         # All queries must see the same results and formulas during concurrent saves.
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         event_rows = _read_rows(connection,
-            """
+            f"""
             SELECT e.id, e.name, e.target_time_type, e.rating_config, e.pace_rating_config, e.splits_enabled
             FROM events AS e
-            WHERE e.status = 'available' AND EXISTS (
+            WHERE e.status = 'available' AND {_recent_event('e')} AND EXISTS (
                 SELECT 1
                 FROM race_results AS rr
                 WHERE rr.event_id = e.id
@@ -274,13 +291,13 @@ def load_registry(
         )
 
         distances = tuple(format(row[0].normalize(), 'f') for row in connection.execute(
-            """SELECT DISTINCT rr.distance_km FROM race_results rr JOIN events e ON e.id = rr.event_id
-               WHERE e.status = 'available' ORDER BY rr.distance_km""").fetchall())
+            f"""SELECT DISTINCT rr.distance_km FROM race_results rr JOIN events e ON e.id = rr.event_id
+               WHERE e.status = 'available' AND {_recent_event('e')} ORDER BY rr.distance_km""").fetchall())
         selected_distance = format(distance_km.normalize(), 'f') if distance_km else None
         cities = _city_options(connection)
         selected_city_id = city_id if any(cid == city_id for cid, _ in cities) else None
 
-        conditions, parameters = ["history.total_result_count >= %s"], (min_events,)
+        conditions, parameters = [_recent_event('e'), "history.total_result_count >= %s"], (min_events,)
         if selected_event_id is not None:
             conditions.append("e.id = %s")
             parameters += (selected_event_id,)
@@ -403,12 +420,13 @@ def _event_from_row(row: dict) -> RegistryEvent:
         captain_account_id=row.get('captain_account_id'), splits_enabled=row['splits_enabled'],
         status=EventStatus(row.get('status', EventStatus.AVAILABLE)), source_event_id=row.get('source_event_id', ''),
         held_on=row.get('held_on'), added_on=row.get('added_on'), city=row.get('city'),
+        is_outdated=row.get('is_outdated', False),
     )
 
 
-EVENT_FIELDS = """e.id, e.name, e.target_time_type, e.rating_config, e.pace_rating_config,
+EVENT_FIELDS = f"""e.id, e.name, e.target_time_type, e.rating_config, e.pace_rating_config,
                   e.splits_enabled, e.captain_account_id, e.status, e.source_event_id, e.held_on, e.city,
-                  (e.created_at AT TIME ZONE 'Europe/Moscow')::date AS added_on"""
+                  {_event_added_on('e')} AS added_on, {EVENT_IS_OUTDATED} AS is_outdated"""
 
 
 def get_event(event_id: int) -> RegistryEvent | None:
@@ -441,7 +459,11 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
         visibility.append("(e.status IN ('draft', 'pending_review') AND (%s OR e.captain_account_id = %s))")
         parameters = (account.is_admin, account.id)
     conditions = ['(' + ' OR '.join(visibility) + ')']
-    if status is not None:
+    if status == 'current':
+        conditions.append(f"NOT {EVENT_IS_OUTDATED}")
+    elif status == 'outdated':
+        conditions.append(EVENT_IS_OUTDATED)
+    elif status is not None:
         conditions.append('e.status = %s')
         parameters += (status,)
     with connect_database() as connection:

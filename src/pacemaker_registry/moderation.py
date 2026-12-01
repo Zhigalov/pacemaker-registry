@@ -76,7 +76,7 @@ def create_moderation_router(templates):
             else:
                 team = ()
         return templates.TemplateResponse(request=request, name='event_moderation.html', headers=support.PRIVATE,
-            context={'entry': entry, 'event': event, 'draft_results': team, 'delivery': delivery,
+            context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery,
                      'notifications_enabled': support._telegram_settings() is not None})
 
     @router.get(URL + '/{request_id}/images/{position}')

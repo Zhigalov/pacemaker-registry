@@ -1,5 +1,5 @@
 <section class="event-editor draft-team" id="team" aria-labelledby="draft-team-title">
-  <h2 id="draft-team-title">Команда <span>{{ draft_results | length }}</span></h2>
+  <h2 id="draft-team-title">Команда <span>{{ team_results | length }}</span></h2>
   {% include '_event_team_list.html' %}
 {% if event.is_draft %}
   {% with import_action='/events/' ~ event.id ~ '/preview-result', embedded=true %}{% include '_import_form.html' %}{% endwith %}

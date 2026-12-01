@@ -1,5 +1,5 @@
   <ul class="draft-results">
-    {% for entry in draft_results %}
+    {% for entry in team_results %}
     <li>
       <a href="/results/{{ entry.id }}">{{ entry.last_name }} {{ entry.first_name }}</a>
       <span>{{ entry.card().distance_km }} км</span>

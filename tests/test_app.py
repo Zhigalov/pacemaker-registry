@@ -473,7 +473,7 @@ async def test_distance_selection_switching_combination_and_validation(monkeypat
         r = await client.get('/?event_id=2&distance_km=21.100&min_events=3&include_splits=false')
         assert r.status_code == 200
         assert 'value="21.1" selected>21,1 км' in r.text
-        assert 'Рейтинг рассчитан по показанным выступлениям на дистанции 21,1 км' in r.text
+        assert 'В рейтинге учитываются выступления за последний год на дистанции 21,1 км' in r.text
         assert 'min_events=3&amp;distance_km=21.1' in r.text
         assert 'Нет пейсеров по выбранным условиям' in r.text
         await client.get('/?distance_km=10')

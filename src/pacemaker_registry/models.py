@@ -71,6 +71,7 @@ class RegistryPacemaker:
     results: tuple["RegistryCard | ScoredResult", ...]
     total_result_count: int = 0
     avatar_key: str | None = None
+    recent_result_count: int | None = None
 
     @property
     def performance_count(self) -> int:
@@ -138,6 +139,7 @@ class RegistryEvent:
     held_on: date | None = None
     added_on: date | None = None
     city: str | None = None
+    is_outdated: bool = False
 
     @property
     def event_date(self) -> date | None:
