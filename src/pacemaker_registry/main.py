@@ -3,6 +3,7 @@ import re
 from functools import lru_cache
 from hashlib import sha256
 from dataclasses import asdict, replace
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Literal
@@ -217,8 +218,7 @@ def events_page(request: Request, status: EventStatus | Literal["all"] = "all"):
         events = list_events(account, None if status == "all" else status)
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить соревнования. Попробуйте позже.") from error
-    events = sorted(events, key=lambda event: round(event.team_rating, 1) if event.team_rating is not None else -1,
-                    reverse=True)
+    events = sorted(events, key=lambda event: event.event_date or date.min, reverse=True)
     cities = sorted({event.city for event in events if event.city}, key=str.casefold)
     return templates.TemplateResponse(
         request=request, name="events.html",

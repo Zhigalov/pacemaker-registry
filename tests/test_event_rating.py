@@ -1,4 +1,5 @@
 from dataclasses import asdict, replace
+from datetime import date
 from math import exp
 
 import pytest
@@ -149,8 +150,10 @@ def test_editable_scores_are_continuous_and_independent():
 @pytest.mark.anyio
 async def test_events_list_links_to_settings_and_participants(monkeypatch):
     events = (
-        RegistryEvent(1, "Первое", "round", result_count=12, team_rating=8.75, participant_count=10),
-        RegistryEvent(2, "Второе", "sub_minute", result_count=3, team_rating=0.0, participant_count=3),
+        RegistryEvent(1, "Первое", "round", result_count=12, team_rating=8.75, participant_count=10,
+                      held_on=date(2026, 4, 17), added_on=date(2026, 10, 4)),
+        RegistryEvent(2, "Второе", "sub_minute", result_count=3, team_rating=0.0, participant_count=3,
+                      added_on=date(2026, 9, 29)),
         RegistryEvent(3, "Третье", splits_enabled=False),
     )
     monkeypatch.setattr("pacemaker_registry.main.list_events", lambda *_: events[::-1])
@@ -169,9 +172,9 @@ async def test_events_list_links_to_settings_and_participants(monkeypatch):
         assert '<span>· 12 рез.</span>' in response.text
         assert '<span><strong>8,8</strong> / 10</span>' in response.text
         assert '<span><strong>0,0</strong> / 10</span>' in response.text
-        assert 'data-sort-key="rating" aria-pressed="true"' in response.text
-        assert 'data-sort-key="date" aria-pressed="false">По дате соревнования' in response.text
-        assert response.text.index('href="/events/1"') < response.text.index('href="/events/2"') < response.text.index('href="/events/3"')
+        assert 'data-sort-key="rating" aria-pressed="false"' in response.text
+        assert 'data-sort-key="date" aria-pressed="true">По дате соревнования' in response.text
+        assert response.text.index('href="/events/2"') < response.text.index('href="/events/1"') < response.text.index('href="/events/3"')
         for rating in (8.75, 0.0):
             assert f'class="event-preview-tile event-preview-rating" style="{rating_color_style(rating)}"' in response.text
         assert 'Балл команды' not in response.text
