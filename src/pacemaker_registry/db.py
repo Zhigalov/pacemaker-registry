@@ -157,7 +157,7 @@ def check_database() -> None:
             LIMIT 0""")
         connection.execute("SELECT score, comment FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
-        connection.execute("SELECT m.approved, m.body, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
+        connection.execute("SELECT m.approved, m.body, m.finish_guidance, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
@@ -485,7 +485,8 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
                  for event in events.values())
 
 
-def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled, body='', images=()):
+def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
+                     body='', finish_guidance='', images=()):
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
     with connect_database() as connection:
@@ -507,9 +508,9 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         if action != 'submit':
             return True, None
         request_id, = connection.execute(
-            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login, body)
-               VALUES (%s, %s, %s, %s) RETURNING id""",
-            (event_id, account.id, updated[0], body),
+            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login, body, finish_guidance)
+               VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+            (event_id, account.id, updated[0], body, finish_guidance),
         ).fetchone()
         with connection.cursor() as cursor:
             cursor.executemany(
@@ -522,7 +523,7 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
 def get_latest_moderation(event_id):
     with connect_database() as connection:
         rows = _read_rows(connection,
-            """SELECT id, approved, reason, decided_at, withdrawn_at, body FROM event_moderation
+            """SELECT id, approved, reason, decided_at, withdrawn_at, body, finish_guidance FROM event_moderation
                WHERE event_id = %s ORDER BY id DESC LIMIT 1""",
             (event_id,),
         )

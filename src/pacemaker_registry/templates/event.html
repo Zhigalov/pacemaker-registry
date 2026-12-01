@@ -136,10 +136,14 @@
   {% if not signed_in_account.is_admin %}
   <section class="event-editor support-form moderation-proof" aria-labelledby="moderation-proof-title">
     <h2 id="moderation-proof-title">Материалы для модерации</h2>
-    <p class="event-note"><strong>Перед отправкой убедитесь, что добавили всю команду.</strong> Если в списке не хватает пейсмейкеров, заявку отклонят.</p>
-    <p class="event-note">Вставьте ссылку на первоисточник, скопируйте список пейсмейкеров или приложите скриншоты.</p>
-    {% with message_label='Ссылка или список пейсмейкеров', message_rows=3, message_required=false, message_label_hidden=true %}{% include '_message_text.html' %}{% endwith %}
+    <label for="request-body">Состав команды</label>
+    <p class="event-note" id="moderation-team-hint">Перечислите всех пейсмейкеров, вставьте ссылку на публичный ресурс или приложите скриншоты. Делитесь только публичной информацией. <strong>Если в списке не хватает пейсмейкеров, заявку отклонят.</strong></p>
+    <textarea id="request-body" name="body" rows="3" maxlength="{{ max_text }}" aria-describedby="moderation-team-hint">{{ body }}</textarea>
     {% include '_image_upload.html' %}
+    <label for="finish-guidance">Установка капитана по финишному времени</label>
+    <p class="event-note" id="moderation-finish-hint">Опишите, как капитан просил финишировать. Это поможет проверить настройки оценки за финиш.</p>
+    <textarea id="finish-guidance" name="finish_guidance" rows="3" maxlength="{{ max_text }}" aria-describedby="moderation-finish-hint moderation-finish-example">{{ finish_guidance }}</textarea>
+    <p class="event-note" id="moderation-finish-example">Например, от −30 до 0 секунд — «отлично», от −60 до −30 секунд — «хорошо», остальное — «плохо».</p>
     <p class="event-note">Проверка занимает до 24 часов. Соревнование появится в реестре после одобрения заявки.</p>
     <p class="error-message" data-support-error role="alert" hidden></p>
   </section>

@@ -10,10 +10,14 @@
   </header>
   {% if delivery == 'sent' %}<p class="event-success" role="status">Уведомление отправлено в Telegram.</p>{% endif %}
   {% if delivery == 'failed' %}<p class="error-message" role="alert">Уведомление не отправилось. Попробуйте ещё раз.</p>{% endif %}
-  {% if entry.body or entry.images %}
   <section class="event-editor support-message">
-    <h2>Материалы для модерации</h2>
+    <h2>Состав команды</h2>
     {% with images_url='/admin/support/moderation/' ~ entry.id ~ '/images' %}{% include '_request_content.html' %}{% endwith %}
+  </section>
+  {% if entry.finish_guidance %}
+  <section class="event-editor support-message">
+    <h2>Установка капитана по финишному времени</h2>
+    <p class="support-text">{{ entry.finish_guidance }}</p>
   </section>
   {% endif %}
   {% if entry.withdrawn_at %}

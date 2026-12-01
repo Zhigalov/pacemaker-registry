@@ -171,15 +171,18 @@ def _require_event_editor(account, event):
 
 def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
-                    target_time_type=None, draft_settings=False, body=None):
+                    target_time_type=None, draft_settings=False, body=None, finish_guidance=None):
     try:
         team_results = get_event_results(event) if (not event.is_public or event.is_outdated) and not draft_settings else ()
         moderation = get_latest_moderation(event.id) if not event.is_public else None
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результаты соревнования.") from error
     pending = moderation and not (moderation["decided_at"] or moderation["withdrawn_at"])
-    if body is None and draft_settings and moderation and moderation["withdrawn_at"]:
-        body = moderation["body"]
+    if draft_settings and moderation and not pending:
+        if body is None:
+            body = moderation["body"]
+        if finish_guidance is None:
+            finish_guidance = moderation["finish_guidance"]
     return templates.TemplateResponse(
         request=request, name="event.html",
         context={
@@ -187,7 +190,8 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             "team_results": team_results,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
             "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
-            "body": body or "", "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
+            "body": body or "", "finish_guidance": finish_guidance or "",
+            "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
             "values": values if values is not None else asdict(event.formula),
             "defaults": asdict(default_event_rating(event.target_time_type)),
             "pace_values": pace_values if pace_values is not None else asdict(event.pace_formula),
@@ -252,7 +256,8 @@ async def update_draft(request: Request, event_id: int):
     if not event.is_draft:
         raise HTTPException(409, "Редактировать можно только черновик.")
     values = pace_values = enabled = target_time_type = error = None
-    body, images = "", ()
+    body = finish_guidance = ""
+    images = ()
     try:
         if int(request.headers.get("content-length", "0")) > support.MAX_FORM_BYTES:
             raise ValueError("Скриншоты слишком большие. Уменьшите их и попробуйте ещё раз.")
@@ -265,6 +270,7 @@ async def update_draft(request: Request, event_id: int):
                 raise HTTPException(403, "Это действие недоступно.")
             if action == "submit":
                 body = str(fields.get("body", "")).strip()
+                finish_guidance = str(fields.get("finish_guidance", "")).strip()
             values = {key: str(fields.get(key, "")) for key in asdict(event.formula)}
             enabled = fields.get("splits_enabled") == "true"
             pace_values = {key: str(fields.get(key, "")) for key in asdict(event.pace_formula)} if enabled else None
@@ -276,9 +282,12 @@ async def update_draft(request: Request, event_id: int):
                 raise ValueError("Выберите тип времени на флаге.")
             if action == "submit":
                 support.validate_message_text(body)
+                support.validate_message_text(finish_guidance)
+                if not finish_guidance:
+                    raise ValueError("Опишите установку капитана по финишному времени.")
                 images = await support.read_uploaded_images(fields)
                 if not (body or images):
-                    raise ValueError("Добавьте текст или хотя бы одно изображение.")
+                    raise ValueError("Добавьте список пейсмейкеров, ссылку или хотя бы один скриншот.")
         config = parse_event_rating(values)
         # Keep a default formula dynamic when only the flag type changed.
         if config == default_event_rating(target_time_type) or (event.rating_config is None and config == event.formula):
@@ -286,7 +295,8 @@ async def update_draft(request: Request, event_id: int):
         pace_config = parse_pace_rating(pace_values) if enabled else None
         updated, review_id = await run_in_threadpool(
             save_event_draft, event.id, account, target_time_type,
-            action=action, config=config, pace_config=pace_config, splits_enabled=enabled, body=body, images=images,
+            action=action, config=config, pace_config=pace_config, splits_enabled=enabled,
+            body=body, finish_guidance=finish_guidance, images=images,
         )
     except StarletteHTTPException as exception:
         if exception.status_code != 400:
@@ -299,7 +309,8 @@ async def update_draft(request: Request, event_id: int):
     if error:
         return await run_in_threadpool(_event_response, request, event, values=values, pace_values=pace_values,
                                        splits_enabled=enabled, target_time_type=target_time_type, error=error,
-                                       draft_settings=True, status_code=status_code, body=body[:support.MAX_TEXT])
+                                       draft_settings=True, status_code=status_code, body=body[:support.MAX_TEXT],
+                                       finish_guidance=finish_guidance[:support.MAX_TEXT])
     if not updated:
         raise HTTPException(409, "Черновик уже изменён. Обновите страницу.")
     if review_id is not None:

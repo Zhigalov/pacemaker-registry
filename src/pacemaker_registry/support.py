@@ -109,6 +109,7 @@ def _notify(request_id, *, moderation=False):
     table = 'event_moderation' if moderation else 'support_requests'
     images_table = 'event_moderation_images' if moderation else 'support_images'
     active = 'AND r.withdrawn_at IS NULL' if moderation else ''
+    finish_guidance_column = 'r.finish_guidance' if moderation else 'NULL'
     path = 'moderation/' if moderation else ''
     url = f'https://pacersreg.ru/admin/support/{path}{request_id}'
     message = 'Соревнование на модерации' if moderation else 'Новое обращение'
@@ -116,12 +117,18 @@ def _notify(request_id, *, moderation=False):
         with db.connect_database() as conn:
             pending = conn.execute(
                 f"""SELECT r.telegram_sent_at, r.body,
-                           (SELECT count(*) FROM {images_table} WHERE request_id = r.id)
+                           (SELECT count(*) FROM {images_table} WHERE request_id = r.id),
+                           {finish_guidance_column}
                     FROM {table} r WHERE r.id = %s {active} FOR UPDATE OF r""", (request_id,),
             ).fetchone()
             if pending is None or pending[0] is not None:
                 return pending is not None
-            _, body, image_count = pending
+            _, body, image_count, finish_guidance = pending
+            if finish_guidance:
+                # Leave room for both excerpts, the heading and photo count in Telegram's 4096-character message.
+                body = '\n\n'.join(f'{label}:\n{text[:1900]}' + ('…' if len(text) > 1900 else '')
+                                   for label, text in (('Состав команды', body),
+                                                       ('Установка по финишу', finish_guidance)) if text)
             text = '\n\n'.join(part for part in (f'{message} №{request_id}', body, f'Фотографий: {image_count}') if part)
             response = httpx.post(
                 f'{origin}/bot{token}/sendMessage',

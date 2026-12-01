@@ -70,6 +70,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0012_reviews_without_event.sql', '0013_profile_donation_url.sql', '0014_event_status.sql', '0015_support_requests.sql',
         '0016_event_moderation.sql', '0017_event_moderation_body.sql', '0018_event_moderation_withdrawal.sql',
         '0019_profile_preferred_distances.sql', '0020_event_dates_and_cities.sql',
+        '0021_event_moderation_finish_guidance.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -1103,19 +1104,29 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     page = f'/events/{event_id}'
     draft = page + '/draft'
     inbox = '/admin/support'
-    payload = {'target_time_type': 'round', 'action': 'submit', **asdict(EventRatingConfig())}
+    finish_guidance = 'От −30 до 0 секунд отлично, от −60 до −30 хорошо.'
+    payload = {'target_time_type': 'round', 'action': 'submit', 'finish_guidance': finish_guidance,
+               **asdict(EventRatingConfig())}
     screenshot = BytesIO()
     Image.new('RGB', (800, 500), '#176f59').save(screenshot, format='PNG')
     files = {'images': ('team.png', screenshot.getvalue(), 'image/png')}
     client = TestClient(main.app, follow_redirects=False)
 
     assert client.post(draft, data=dict(payload, action='publish')).status_code == 403
+    no_guidance = client.post(draft, data=dict(payload, body='Список команды', finish_guidance=' \n '))
+    assert no_guidance.status_code == 422
+    assert 'Опишите установку капитана по финишному времени.' in no_guidance.text
+    assert '>Список команды</textarea>' in no_guidance.text
     missing = client.post(draft, data=dict(payload, body=' \n '))
-    assert missing.status_code == 422 and 'Добавьте текст или хотя бы одно изображение.' in missing.text
+    assert missing.status_code == 422 and 'Добавьте список пейсмейкеров, ссылку или хотя бы один скриншот.' in missing.text
+    assert f'>{finish_guidance}</textarea>' in missing.text
     invalid = client.post(draft, data=dict(payload, body='Текст заявки'),
                           files={'images': ('bad.png', b'bad', 'image/png')})
     assert invalid.status_code == 422 and '>Текст заявки</textarea>' in invalid.text
     assert client.post(draft, data=dict(payload, body='я' * (support.MAX_TEXT + 1))).status_code == 422
+    assert client.post(draft, data=dict(payload, body='Список команды',
+                                       finish_guidance='я' * (support.MAX_TEXT + 1))).status_code == 422
+    assert client.post(draft, data=dict(payload, action='save', finish_guidance='')).status_code == 303
     assert db.get_event(event_id).is_draft and telegram.call_count == 0
 
     response = client.post(draft, data=payload, files=files)
@@ -1148,13 +1159,15 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     detail = client.get(review)
     assert detail.headers['cache-control'] == 'private, no-store'
     assert 'Другой Участник' in detail.text and 'captain' in detail.text
+    assert finish_guidance in detail.text
     attachment = client.get(review + '/images/1')
     assert attachment.headers['cache-control'] == 'private, no-store'
     assert Image.open(BytesIO(attachment.content)).format == 'WEBP'
     assert client.post(review + '/notify').headers['location'].endswith('?delivery=sent')
     assert telegram.call_count == 2
     notification = telegram.call_args.kwargs['json']
-    assert notification['text'] == f'Соревнование на модерации №{review_id}\n\nФотографий: 1'
+    assert notification['text'] == (f'Соревнование на модерации №{review_id}\n\n'
+                                    f'Установка по финишу:\n{finish_guidance}\n\nФотографий: 1')
     assert notification['reply_markup']['inline_keyboard'][0][0]['url'] == 'https://pacersreg.ru' + review
     with database() as connection:
         assert connection.execute('SELECT telegram_sent_at IS NOT NULL FROM event_moderation').fetchone() == (True,)
@@ -1172,19 +1185,25 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     telegram.side_effect = None
     telegram.return_value = httpx.Response(200, json={'ok': True})
     body = 'Список команды <текст>\n' + 'я' * (support.MAX_TEXT - len('Список команды <текст>\n'))
+    long_guidance = '<финиш>' + 'я' * (support.MAX_TEXT - len('<финиш>'))
     attachments = list(files.items()) * 2 if attach_on_resubmit else None
-    assert client.post(draft, data=dict(payload, body=body), files=attachments).status_code == 303
+    assert client.post(draft, data=dict(payload, body=body, finish_guidance=long_guidance), files=attachments).status_code == 303
     with database() as connection:
-        new_id, stored_text = connection.execute('SELECT id, body FROM event_moderation WHERE decided_at IS NULL AND withdrawn_at IS NULL').fetchone()
-        assert stored_text == body
+        new_id, stored_text, stored_guidance = connection.execute(
+            'SELECT id, body, finish_guidance FROM event_moderation WHERE decided_at IS NULL AND withdrawn_at IS NULL'
+        ).fetchone()
+        assert stored_text == body and stored_guidance == long_guidance
     notification = telegram.call_args.kwargs['json']
     image_count = 2 if attach_on_resubmit else 0
-    assert notification['text'] == f'Соревнование на модерации №{new_id}\n\n{body}\n\nФотографий: {image_count}'
+    assert notification['text'].startswith(f'Соревнование на модерации №{new_id}\n\nСостав команды:\nСписок команды')
+    assert '\n\nУстановка по финишу:\n<финиш>' in notification['text']
+    assert notification['text'].endswith(f'…\n\nФотографий: {image_count}')
     assert len(notification['text']) <= 4096
     actor = admin
     new_review = f'{inbox}/moderation/{new_id}'
     detail = client.get(new_review).text
     assert 'Список команды &lt;текст&gt;' in detail
+    assert '&lt;финиш&gt;' in detail
     assert detail.count('alt="Открыть изображение ') == image_count
     assert client.post(new_review + '/decision', data={'action': 'approve'}).status_code == 303
     actor = None
@@ -1224,12 +1243,14 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     settings_url = url + '/draft'
     inbox_url = '/admin/support'
     payload = {'target_time_type': 'round', 'action': 'submit', 'body': 'Ссылка на весь состав',
+               'finish_guidance': 'Финишировать за 30 секунд до времени на флаге.',
                **asdict(EventRatingConfig())}
     client = TestClient(main.app, follow_redirects=False)
     settings = client.get(settings_url).text
     assert re.search(r'aria-current="step">\s*<span>\s*<span [^>]+>2</span>\s*Настройки', settings)
     assert re.search(r'draft-step-number" aria-hidden="true">3</span>\s*Модерация', settings)
     assert 'Если в списке не хватает пейсмейкеров, заявку отклонят.' in settings
+    assert 'Делитесь только публичной информацией.' in settings
     assert 'Проверка занимает до 24 часов. Соревнование появится в реестре после одобрения заявки.' in settings
 
     submit = client.post(settings_url, data=payload)
@@ -1256,6 +1277,7 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     assert db.get_latest_moderation(event.id)['withdrawn_at'] is not None
     assert 'Перейти к настройкам' in client.get(withdrawn.headers['location']).text
     assert '>Ссылка на весь состав</textarea>' in client.get(settings_url).text
+    assert f'>{payload["finish_guidance"]}</textarea>' in client.get(settings_url).text
     assert client.post(settings_url, data=dict(payload, action='save')).status_code == 303
 
     actor = admin
