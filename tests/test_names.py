@@ -28,6 +28,8 @@ def test_matching_uses_distinct_name_parts_and_unicode(query, name, expected):
     ('ПЕТРОВ', 'Evgeny', ('Петров', 'Евгений')),
     ('Durand', 'ÉLODIE', ('Durand', 'Élodie')),
     ('Dolgy', 'Michael', ('Dolgy', 'Michael')),
+    ('Gimadiy', 'Ruslan', ('Гимадий', 'Руслан')),
+    ('Sharafutdinova', 'Rufina', ('Шарафутдинова', 'Руфина')),
     ('НИКОЛАЕВА', 'КАТРИН', ('Николаева', 'Екатерина')),
     ('Кузнецова', 'Katrin', ('Кузнецова', 'Катрин')),
 ])

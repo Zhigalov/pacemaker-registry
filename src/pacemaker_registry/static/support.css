@@ -25,6 +25,17 @@
 .support-file-hint { margin: .35rem 0 0; }
 .support-file-list { margin: .35rem 0 0; padding-left: 1.15rem; overflow-wrap: anywhere; font-size: .85rem; }
 .support-form [hidden] { display: none; }
+.name-rule-form { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; padding: 1rem; }
+.name-rule-form h2 { grid-column: 1 / -1; margin: 0; }
+.name-rule-form label { display: grid; gap: .3rem; min-width: 0; }
+.name-rule-form .event-editor-actions { margin: 0; }
+@media (max-width: 56rem) {
+  .name-rule-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .name-rule-form .event-editor-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 36rem) {
+  .name-rule-form { grid-template-columns: 1fr; }
+}
 .support-tabs { display: inline-flex; gap: .25rem; margin-bottom: .85rem; padding: .25rem; border: 1px solid #dce6e2; border-radius: .7rem; background: #fff; }
 .support-shell .support-tabs a { padding: .5rem .75rem; border-radius: .45rem; color: #52635c; font-size: .9rem; font-weight: 650; text-decoration: none; }
 .support-shell .support-tabs a:hover { background: #f0f5f3; color: #176f59; }

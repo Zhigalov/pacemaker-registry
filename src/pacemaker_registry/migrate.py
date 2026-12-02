@@ -31,7 +31,7 @@ def migrate() -> list[str]:
                     raise RuntimeError(f"Applied migration {path.name} has changed.")
                 continue
             connection.execute(sql)
-            if path.name == "0022_pacemaker_names.sql":
+            if path.name in ("0022_pacemaker_names.sql", "0023_pacemaker_redirects.sql"):
                 refresh_names(connection, read_name_rules(connection))
             connection.execute("INSERT INTO schema_migrations (name, checksum) VALUES (%s, %s)",
                                (path.name, checksum))

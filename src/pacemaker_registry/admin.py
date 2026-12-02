@@ -8,7 +8,7 @@ from psycopg import Error as PsycopgError, IsolationLevel
 from psycopg.errors import UniqueViolation
 
 from pacemaker_registry import auth, db
-from pacemaker_registry.names import duplicate_groups, name_case, name_key, read_name_rules, refresh_names
+from pacemaker_registry.names import name_case, name_key, read_name_rules, refresh_names
 
 
 def _require_admin(account):
@@ -111,15 +111,14 @@ def create_admin_router(templates):
                     'SELECT id, variant, canonical, surname FROM pacemaker_name_rules ORDER BY variant, surname'
                 ).fetchall()
                 names = connection.execute(
-                    f'SELECT p.id, p.last_name, p.first_name, {db.PACEMAKER_NAMES} FROM pacemakers p ORDER BY p.id'
+                    f'SELECT p.id, {db.PACEMAKER_NAMES} FROM pacemakers p WHERE p.merged_into_id IS NULL ORDER BY p.id'
                 ).fetchall()
         except (PsycopgError, RuntimeError):
             raise HTTPException(503, 'Не удалось загрузить словарь имён.') from None
         return templates.TemplateResponse(request=request, name='admin_names.html',
             context={'rules': [(rid, name_case(variant), canonical, name_case(surname))
                                for rid, variant, canonical, surname in rules],
-                     'duplicates': duplicate_groups(names),
-                     'latin_names': [(pid, f'{last} {first}') for pid, _, _, last, first in names
+                     'latin_names': [(pid, f'{last} {first}') for pid, last, first in names
                                      if re.search(r'[A-Za-z]', last + first)],
                      'saved': saved, 'error': error},
             headers={'Cache-Control': 'private, no-store'}, status_code=422 if error else 200)

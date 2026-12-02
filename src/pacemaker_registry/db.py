@@ -20,10 +20,10 @@ from pacemaker_registry.times import normalize_target_time, target_seconds, pars
 
 
 # Profiles made by an account and profiles with published results stay public.
-PUBLIC_PACEMAKER = """(p.account_id IS NOT NULL
+PUBLIC_PACEMAKER = """(p.merged_into_id IS NULL AND (p.account_id IS NOT NULL
     OR EXISTS (SELECT 1 FROM race_results rr JOIN events e ON e.id = rr.event_id
                WHERE rr.pacemaker_id = p.id AND e.status = 'available')
-    OR NOT EXISTS (SELECT 1 FROM race_results rr WHERE rr.pacemaker_id = p.id))"""
+    OR NOT EXISTS (SELECT 1 FROM race_results rr WHERE rr.pacemaker_id = p.id)))"""
 DISPLAY_LAST_NAME = "COALESCE(p.normalized_last_name, p.last_name)"
 DISPLAY_FIRST_NAME = "COALESCE(p.normalized_first_name, p.first_name)"
 PACEMAKER_NAMES = f"{DISPLAY_LAST_NAME} AS last_name, {DISPLAY_FIRST_NAME} AS first_name"
@@ -149,7 +149,8 @@ def check_database() -> None:
         connection.execute("""SELECT rr.id, e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
-            p.account_id, p.normalized_last_name, p.normalized_first_name, e.captain_account_id, e.status, e.held_on, e.city
+            p.account_id, p.normalized_last_name, p.normalized_first_name, p.merged_into_id,
+            e.captain_account_id, e.status, e.held_on, e.city
             FROM race_results AS rr
             JOIN events AS e ON e.id = rr.event_id
             JOIN pacemakers AS p ON p.id = rr.pacemaker_id
@@ -174,11 +175,14 @@ def get_pacemaker_profile(pacemaker_id: int, *,
                       p.achievements, p.profile_version AS version, p.login, c.name AS city,
                       bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances
                FROM pacemakers p LEFT JOIN cities c ON c.id = p.city_id
-               LEFT JOIN running_clubs bc ON bc.id = p.club_id WHERE p.id = %s AND {PUBLIC_PACEMAKER}""", (pacemaker_id,),
+               LEFT JOIN running_clubs bc ON bc.id = p.club_id
+               WHERE p.id = (SELECT COALESCE(merged_into_id, id) FROM pacemakers WHERE id = %s)
+                   AND {PUBLIC_PACEMAKER}""", (pacemaker_id,),
         )
         if not rows:
             return None
         row = rows[0]
+        pacemaker_id = row['id']
         results = []
         rank = None
         if with_results:
@@ -227,7 +231,7 @@ def save_pacemaker_profile(pacemaker_id: int, version: int, about: str,
                            preferred_distances: list[str] | None = None) -> bool:
     with connect_database() as connection:
         # Lock before creating lookup values: stale edits must not leave orphan cities or clubs.
-        row = connection.execute('SELECT profile_version FROM pacemakers WHERE id = %s FOR UPDATE',
+        row = connection.execute('SELECT profile_version FROM pacemakers WHERE id = %s AND merged_into_id IS NULL FOR UPDATE',
                                  (pacemaker_id,)).fetchone()
         if row is None or row[0] != version:
             return False
@@ -314,7 +318,7 @@ def load_registry(
         search = ' '.join(search.split())
         if search:
             names = connection.execute(
-                f'SELECT p.id, p.last_name, p.first_name, {PACEMAKER_NAMES} FROM pacemakers p'
+                f'SELECT COALESCE(p.merged_into_id, p.id), p.last_name, p.first_name, {PACEMAKER_NAMES} FROM pacemakers p'
             )
             conditions.append('p.id = ANY(%s)')
             parameters += ([pid for pid, source_last, source_first, last, first in names
@@ -386,7 +390,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                ON CONFLICT ((lower(btrim(last_name))), (lower(btrim(first_name))))
                DO UPDATE SET normalized_last_name = COALESCE(pacemakers.normalized_last_name, EXCLUDED.normalized_last_name),
                              normalized_first_name = COALESCE(pacemakers.normalized_first_name, EXCLUDED.normalized_first_name)
-               RETURNING id""",
+               RETURNING COALESCE(merged_into_id, id)""",
             (last_name, first_name, *normalized),
         ).fetchone()[0]
         inserted = connection.execute(

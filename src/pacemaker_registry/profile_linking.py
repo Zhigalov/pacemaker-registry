@@ -14,14 +14,15 @@ from pacemaker_registry.profiles import normalize_profile_login
 
 def _matching_profiles(connection, last_name, first_name):
     key = (name_key(last_name), name_key(first_name))
-    return [
-        (pid, f'{last} {first}', account_id)
-        for pid, source_last, source_first, last, first, account_id in connection.execute(
-            f"""SELECT p.id, p.last_name, p.first_name, {db.PACEMAKER_NAMES}, p.account_id
-                FROM pacemakers p WHERE {db.PUBLIC_PACEMAKER} ORDER BY p.id"""
-        )
-        if key in ((name_key(last), name_key(first)), (name_key(source_last), name_key(source_first)))
-    ]
+    matches = {}
+    for pid, source_last, source_first, last, first, account_id in connection.execute(
+        f"""SELECT p.id, source.last_name, source.first_name, {db.PACEMAKER_NAMES}, p.account_id
+            FROM pacemakers source JOIN pacemakers p ON p.id = COALESCE(source.merged_into_id, source.id)
+            WHERE {db.PUBLIC_PACEMAKER} ORDER BY p.id"""
+    ):
+        if key in ((name_key(last), name_key(first)), (name_key(source_last), name_key(source_first))):
+            matches[pid] = (pid, f'{last} {first}', account_id)
+    return list(matches.values())
 
 
 def _linked_id(connection, account_id):

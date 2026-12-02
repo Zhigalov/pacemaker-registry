@@ -3,13 +3,11 @@
 {% block analytics %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ asset_url('support.css') }}">{% endblock %}
 {% macro rule_form(rule_id=none, variant='', canonical='', surname='') %}
-<form class="event-editor support-form" method="post" action="/admin/names">
+<form class="event-editor support-form name-rule-form" method="post" action="/admin/names">
   {% if rule_id %}<input type="hidden" name="rule_id" value="{{ rule_id }}">{% else %}<h2>Добавить правило</h2>{% endif %}
-  <div class="support-contact">
-    <label>Исходное имя<input type="text" name="variant" value="{{ variant }}" maxlength="120" required></label>
-    <label>Имя в реестре<input type="text" name="canonical" value="{{ canonical }}" maxlength="120" required></label>
-  </div>
-  <label>Фамилия для исключения<input type="text" name="surname" value="{{ surname }}" maxlength="120"></label>
+  <label>Исходное имя<input type="text" name="variant" value="{{ variant }}" maxlength="120" required></label>
+  <label>Имя в реестре<input type="text" name="canonical" value="{{ canonical }}" maxlength="120" required></label>
+  <label>Фамилия для исключения<input type="text" name="surname" value="{{ surname }}" maxlength="120" placeholder="Любая фамилия"></label>
   <div class="event-editor-actions">
     <button class="button button--primary" name="action" value="save">{{ 'Сохранить' if rule_id else 'Добавить' }}</button>
     {% if rule_id %}<button class="button draft-save" name="action" value="delete" formnovalidate>Удалить</button>{% endif %}
@@ -20,22 +18,12 @@
 <section class="support-shell">
   <header class="event-heading">
     <h1>Словарь имён</h1>
-    <p>Правила меняют написание имени в реестре, включая уже сохранённые карточки. Оставьте фамилию пустой, чтобы правило действовало для всех. Для исключения укажите фамилию и имя, которое нужно сохранить.</p>
+    <p>Правила применяются и к сохранённым карточкам. Укажите фамилию, если правило должно действовать только для неё.</p>
   </header>
   {% if saved %}<p class="event-success" role="status">Словарь сохранён. Имена в реестре обновлены.</p>{% endif %}
   {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
   {% for rule in rules %}{{ rule_form(*rule) }}{% endfor %}
   {{ rule_form() }}
-  <section class="event-editor" aria-labelledby="name-duplicates-title">
-    <h2 id="name-duplicates-title">Возможные дубли</h2>
-    {% for group in duplicates %}
-    <ul>
-      {% for id, name, source in group %}
-      <li><a href="/pacemakers/{{ id }}">{{ name }}</a>{% if source != name %} · исходное написание {{ source }}{% endif %}</li>
-      {% endfor %}
-    </ul>
-    {% else %}<p>Совпадений по нормализованным именам нет.</p>{% endfor %}
-  </section>
   {% if latin_names %}
   <details class="event-editor">
     <summary>Имена с латиницей для проверки ({{ latin_names|length }})</summary>

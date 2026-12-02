@@ -1,7 +1,6 @@
 """Names for display and search; source spellings remain available for identity matching."""
 import re
 import unicodedata
-from collections import defaultdict
 
 
 _GIVEN_NAMES = {
@@ -20,7 +19,7 @@ _GIVEN_NAMES = {
     'natalia': 'Наталия', 'nataliya': 'Наталия', 'natalya': 'Наталья',
     'nikolai': 'Николай', 'nikolay': 'Николай', 'oleg': 'Олег', 'olga': 'Ольга',
     'pavel': 'Павел', 'petr': 'Пётр', 'pyotr': 'Пётр', 'radmir': 'Радмир',
-    'roman': 'Роман', 'ruslan': 'Руслан', 'sergei': 'Сергей', 'sergey': 'Сергей',
+    'roman': 'Роман', 'rufina': 'Руфина', 'ruslan': 'Руслан', 'sergei': 'Сергей', 'sergey': 'Сергей',
     'stanislav': 'Станислав', 'svetlana': 'Светлана', 'taras': 'Тарас',
     'tatiana': 'Татьяна', 'tatyana': 'Татьяна', 'timur': 'Тимур', 'vadim': 'Вадим',
     'valentin': 'Валентин', 'valentina': 'Валентина', 'valeriy': 'Валерий',
@@ -29,7 +28,7 @@ _GIVEN_NAMES = {
     'yulia': 'Юлия', 'yuliya': 'Юлия', 'yuri': 'Юрий', 'yuriy': 'Юрий',
 }
 _LATIN_SURNAME_ENDINGS = ('ov', 'ova', 'ev', 'eva', 'in', 'ina', 'yn', 'yna',
-                         'skiy', 'sky', 'skaya', 'ckiy', 'tskaya', 'enko', 'chenko')
+                         'skiy', 'sky', 'skaya', 'ckiy', 'tskaya', 'enko', 'diy', 'bak')
 _CYRILLIC_SURNAME_ENDINGS = ('ов', 'ова', 'ев', 'ева', 'ин', 'ина', 'ын', 'ына',
                             'ский', 'ская', 'цкий', 'цкая', 'енко')
 _CYRILLIC = re.compile(r'[а-яё]+', re.IGNORECASE)
@@ -92,15 +91,6 @@ def refresh_names(connection, rules: dict) -> None:
     updates = [(*normalize_name(last, first, rules), pid) for pid, last, first in rows]
     with connection.cursor() as cursor:
         cursor.executemany('UPDATE pacemakers SET normalized_last_name = %s, normalized_first_name = %s WHERE id = %s', updates)
-
-
-def duplicate_groups(rows) -> list:
-    """Same name after normalization, including opposite component order."""
-    groups = defaultdict(list)
-    for pid, source_last, source_first, last, first in rows:
-        key = tuple(sorted(name_key(f'{last} {first}').split()))
-        groups[key].append((pid, f'{last} {first}', f'{source_last} {source_first}'))
-    return [group for group in groups.values() if len(group) > 1]
 
 
 def matches_name(full_name: str, query: str) -> bool:

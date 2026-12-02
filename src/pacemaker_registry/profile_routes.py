@@ -85,6 +85,11 @@ def create_profile_router(templates):
     @router.get('/pacemakers/{pacemaker_id}')
     def profile_page(request: Request, pacemaker_id: int, filters: Filters, saved: bool = False):
         profile = _load(pacemaker_id, include_rank=True, rating_formula=RANKING_FORMULAS[filters.formula][1])
+        if profile.id != pacemaker_id:
+            target = profile.public_path
+            if request.url.query:
+                target += '?' + request.url.query
+            return RedirectResponse(target, status_code=301)
         account = auth.request_account(request)
         qr_url = 'https://pacersreg.ru' + profile.public_path
         review_events = {result.event_id: result.event_name for result in profile.results}

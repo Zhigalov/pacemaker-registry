@@ -72,6 +72,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0019_profile_preferred_distances.sql', '0020_event_dates_and_cities.sql',
         '0021_event_moderation_finish_guidance.sql',
         '0022_pacemaker_names.sql',
+        '0023_pacemaker_redirects.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -113,8 +114,8 @@ def test_name_rules_backfill_import_search_and_admin_exceptions(database, admin_
         assert client.get(path).status_code == client.post(path, data=fields).status_code == 403
         actor = admin
         page = client.get(path)
-        assert page.status_code == 200 and 'Возможные дубли' in page.text
-        assert f'href="/pacemakers/{legacy_id}">Кузнецова Екатерина' in page.text
+        assert page.status_code == 200 and 'Имя в реестре' in page.text
+        assert 'Возможные дубли' not in page.text
         assert client.post(path, data=fields, headers={'Origin': 'https://other.example'}).status_code == 403
         assert client.post(path, data=fields).status_code == 303
         assert client.post(path, data=fields).status_code == 422
@@ -129,6 +130,32 @@ def test_name_rules_backfill_import_search_and_admin_exceptions(database, admin_
             rule_id, = connection.execute('SELECT id FROM pacemaker_name_rules').fetchone()
         assert client.post(path, data=dict(fields, rule_id=rule_id, canonical='Катерина', surname='')).status_code == 303
         assert db.get_pacemaker_profile(legacy_id).full_name == 'Кузнецова Катерина'
+
+
+def test_merged_profile_keeps_old_links_search_and_import(database):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    assert save_published_result(sample(athlete_name='Кузнецова Екатерина'), '00:50')
+    assert save_published_result(sample(athlete_name='Кузнецова Катрин'), '00:50')
+    with database() as connection:
+        target, old = [row[0] for row in connection.execute('SELECT id FROM pacemakers ORDER BY id')]
+        connection.execute("UPDATE pacemakers SET login = 'old-pacer', merged_into_id = %s WHERE id = %s", (target, old))
+        connection.execute("UPDATE pacemakers SET login = 'current-pacer' WHERE id = %s", (target,))
+        connection.execute("UPDATE race_results SET pacemaker_id = %s WHERE pacemaker_id = %s", (target, old))
+
+    assert save_published_result(sample(athlete_name='Кузнецова Катрин'), '00:50')
+    registry = db.load_registry(search='Кузнецова Катрин')
+    assert [profile.id for profile in registry.pacemakers] == [target]
+    assert registry.result_count == 3
+    with TestClient(app, follow_redirects=False) as client:
+        old_page = client.get(f'/pacemakers/{old}?formula=median')
+        assert old_page.status_code == 301
+        assert old_page.headers['location'] == '/p/current-pacer?formula=median'
+        short_link = client.get('/p/old-pacer')
+        assert short_link.status_code == 301 and short_link.headers['location'] == '/p/current-pacer'
+        assert 'Кузнецова Екатерина' in client.get('/p/current-pacer').text
 
 
 def test_event_metadata_backfill_and_added_date_fallback(database):
