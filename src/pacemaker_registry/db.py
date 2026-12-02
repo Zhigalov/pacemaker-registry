@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_SUB_MINUTE, RaceResult, ResultImportError
 
 
-from pacemaker_registry.rating import parse_event_rating, parse_pace_rating, EventRatingConfig, PaceRatingConfig, mean_rating, pacemaker_rating
+from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, pacemaker_rating, parse_event_rating, parse_pace_rating
 from pacemaker_registry.names import matches_name, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, PacemakerProfile
 from pacemaker_registry.registry import score_result, _sort_pacemakers
@@ -500,10 +500,17 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
     grouped = defaultdict(list)
     for result in results:
         grouped[result.event.id].append(result)
-    return tuple(replace(event, result_count=len(grouped[event.id]),
-                         team_rating=mean_rating(grouped[event.id]) if event.is_public else None,
-                         participant_count=len({result.pacemaker_id for result in grouped[event.id]}))
-                 for event in events.values())
+    teams = []
+    for event in events.values():
+        performances = grouped[event.id]
+        count = len(performances)
+        teams.append(replace(
+            event,
+            result_count=count,
+            team_rating=sum(result.rating for result in performances) / count if event.is_public and count else None,
+            participant_count=len({result.pacemaker_id for result in performances}),
+        ))
+    return tuple(teams)
 
 
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,

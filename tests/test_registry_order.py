@@ -44,7 +44,7 @@ def test_unrounded_rating_decides_an_apparent_tie():
 @pytest.mark.anyio
 async def test_min_events_parameter_validation_and_empty_state(monkeypatch):
     calls = []
-    def load(event_id=None, min_events=1, distance_km=None, search="", page=1, rating_formula=None, *, city_id=None):
+    def load(event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None):
         calls.append((event_id, min_events))
         return Registry((), 0, 0, (RegistryEvent(1, "Первое"),), event_id, min_events)
     monkeypatch.setattr("pacemaker_registry.main.load_registry", load)

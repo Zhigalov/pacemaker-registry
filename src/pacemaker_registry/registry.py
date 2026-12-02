@@ -4,10 +4,10 @@ from decimal import Decimal
 from math import isfinite
 from pacemaker_registry.models import RegistryCard, RegistryResult, RegistryPacemaker, RegistryEvent, ResultScore
 from pacemaker_registry.rating import (
-    EventRatingConfig, PaceRatingConfig, calculate_rating_for_difference, calculate_split_rating,
+    PaceRatingConfig, calculate_rating_for_difference, calculate_split_rating,
 )
 from pacemaker_registry.times import (
-    time_difference_seconds as _time_difference_seconds, target_seconds as _target_time_seconds,
+    target_seconds as _target_time_seconds,
     elapsed_seconds, pace_seconds, format_pace, parse_distance, format_distance,
 )
 
@@ -82,16 +82,6 @@ def score_result(result_id, event, distance, target_time, chip_time, actual_pace
     return ScoredResult(result_id, event, distance, target_time, chip_time, score, target, chip,
                         actual_pace=actual_pace, checkpoints=tuple(checkpoints) if details else (),
                         segments=segments if details else (), **metadata)
-
-
-def calculate_pacemaker_rating(
-    target_time: str,
-    chip_time: str,
-    config: EventRatingConfig,
-) -> float:
-    return calculate_rating_for_difference(
-        _time_difference_seconds(target_time, chip_time), config
-    )
 
 
 def calculate_splits_rating(

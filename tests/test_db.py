@@ -1,14 +1,15 @@
-from pacemaker_registry.registry import (_format_time_difference, _sort_pacemakers, calculate_combined_rating, calculate_rating_for_difference, calculate_pacemaker_rating, calculate_split_rating, calculate_splits_rating)
+from pacemaker_registry.registry import (_format_time_difference, _sort_pacemakers, calculate_combined_rating, calculate_rating_for_difference, calculate_split_rating, calculate_splits_rating, score_result)
 from decimal import Decimal
 from pacemaker_registry.times import format_pace, target_seconds
 
 import pytest
 
 from pacemaker_registry.db import (
+    RegistryEvent,
     RegistryPacemaker,
     _target_time_type_from_target_time,
 )
-from pacemaker_registry.rating import EventRatingConfig, default_event_rating
+from pacemaker_registry.rating import EventRatingConfig
 
 
 def test_target_time_type_is_derived_from_first_confirmed_flag_time() -> None:
@@ -25,9 +26,10 @@ def test_calculate_target_pace_rounds_to_nearest_second() -> None:
 
 
 def test_rating_uses_event_formula_not_target_minutes() -> None:
-    config = default_event_rating("sub_minute")
-    assert calculate_pacemaker_rating("00:59", "59:05", config) == 10
-    assert calculate_pacemaker_rating("01:00", "01:00:05", config) == 10
+    event = RegistryEvent(1, "Тест", target_time_type="sub_minute", splits_enabled=False)
+    for flag, chip in (("00:59", "59:05"), ("01:00", "01:00:05")):
+        result = score_result(1, event, Decimal("10"), flag, chip, None, ())
+        assert result.score.finish_rating == 10
 
 
 @pytest.mark.parametrize(

@@ -136,10 +136,6 @@ def calculate_rating_for_difference(difference: float, config: EventRatingConfig
     return edge_score * exp(-min(700, distance ** curve))
 
 
-def mean_rating(results) -> float | None:
-    return sum(result.rating for result in results) / len(results) if results else None
-
-
 BASE_RATING = 8
 BASE_PERFORMANCES = 3
 SERIOUS_MISS_THRESHOLD = 6

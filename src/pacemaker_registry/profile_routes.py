@@ -85,9 +85,15 @@ def create_profile_router(templates):
     @router.get('/pacemakers/{pacemaker_id}')
     def profile_page(request: Request, pacemaker_id: int, saved: bool = False):
         profile = _load(pacemaker_id, include_rank=True)
+        notices = {
+            'saved': saved,
+            'review_saved': request.query_params.get('review_saved') == 'true',
+            'comment_removed': request.query_params.get('comment_removed') == 'true',
+            'comment_edited': request.query_params.get('comment_edited') == 'true',
+        }
         if profile.id != pacemaker_id:
             target = profile.public_path
-            query = urlencode([(key, value) for key, value in request.query_params.multi_items() if key != 'formula'])
+            query = urlencode({name: 'true' for name, enabled in notices.items() if enabled})
             if query:
                 target += '?' + query
             return RedirectResponse(target, status_code=301)
@@ -105,11 +111,9 @@ def create_profile_router(templates):
             'qr_url': qr_url, 'qr_image': profile_qr_image(qr_url),
             'reviews': reviews, 'review_events': review_events, 'reviews_available': reviews_available,
             'review_average': sum(review['score'] for review in reviews) / len(reviews) if reviews else None,
-            'review_saved': request.query_params.get('review_saved') == 'true',
-            'comment_removed': request.query_params.get('comment_removed') == 'true',
-            'comment_edited': request.query_params.get('comment_edited') == 'true',
+            **notices,
             'contacts': [contact_view(c) for c in profile.contacts], 'achievement_types': ACHIEVEMENTS,
-            'saved': saved, 'profile_distances': PROFILE_DISTANCES,
+            'profile_distances': PROFILE_DISTANCES,
             'can_edit_profile': account is not None and account.can_edit_profile(pacemaker_id),
         })
 

@@ -153,9 +153,9 @@ def test_merged_profile_keeps_old_links_search_and_import(database):
     assert [profile.id for profile in registry.pacemakers] == [target]
     assert registry.result_count == 3
     with TestClient(app, follow_redirects=False) as client:
-        old_page = client.get(f'/pacemakers/{old}?formula=median&saved=true')
+        old_page = client.get(f'/pacemakers/{old}?formula=median&saved=true&comment_edited=true')
         assert old_page.status_code == 301
-        assert old_page.headers['location'] == '/p/current-pacer?saved=true'
+        assert old_page.headers['location'] == '/p/current-pacer?saved=true&comment_edited=true'
         short_link = client.get('/p/old-pacer')
         assert short_link.status_code == 301 and short_link.headers['location'] == '/p/current-pacer'
         assert 'Кузнецова Екатерина' in client.get('/p/current-pacer').text
