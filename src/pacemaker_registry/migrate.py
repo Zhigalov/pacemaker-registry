@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from pacemaker_registry.db import connect_database
+from pacemaker_registry.names import read_name_rules, refresh_names
 
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
@@ -30,6 +31,8 @@ def migrate() -> list[str]:
                     raise RuntimeError(f"Applied migration {path.name} has changed.")
                 continue
             connection.execute(sql)
+            if path.name == "0022_pacemaker_names.sql":
+                refresh_names(connection, read_name_rules(connection))
             connection.execute("INSERT INTO schema_migrations (name, checksum) VALUES (%s, %s)",
                                (path.name, checksum))
             applied.append(path.name)

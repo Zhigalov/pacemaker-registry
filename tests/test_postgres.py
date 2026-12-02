@@ -71,10 +71,64 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0016_event_moderation.sql', '0017_event_moderation_body.sql', '0018_event_moderation_withdrawal.sql',
         '0019_profile_preferred_distances.sql', '0020_event_dates_and_cities.sql',
         '0021_event_moderation_finish_guidance.sql',
+        '0022_pacemaker_names.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
     assert db.get_pacemaker_profile(pacer).preferred_distances == ()
+
+
+def test_name_rules_backfill_import_search_and_admin_exceptions(database, admin_session, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    with database() as connection:
+        connection.execute((migrate.MIGRATIONS_DIR / '0001_baseline.sql').read_text())
+        legacy_id, = connection.execute(
+            "INSERT INTO pacemakers (last_name, first_name) VALUES ('КУЗНЕЦОВА', 'КАТРИН') RETURNING id"
+        ).fetchone()
+    migrate.migrate()
+    assert db.get_pacemaker_profile(legacy_id).full_name == 'Кузнецова Екатерина'
+    assert save_published_result(sample(athlete_name='КУЗНЕЦОВА КАТРИН'), '00:50')
+    assert save_published_result(sample(athlete_name='Кузнецова Екатерина'), '00:50')
+    assert save_published_result(sample(athlete_name='Ivanov Sergey'), '00:50')
+    assert [p.id for p in db.load_registry(search='Катрин Кузнецова').pacemakers] == [legacy_id]
+    matches = db.load_registry(search='Екатерина Кузнецова').pacemakers
+    assert len(matches) == 2 and len({p.id for p in matches}) == 2
+    assert all(p.full_name == 'Кузнецова Екатерина' for p in matches)
+    assert [p.full_name for p in db.load_registry(search='Sergey Ivanov').pacemakers] == ['Иванов Сергей']
+    with database() as connection:
+        assert connection.execute(
+            "SELECT first_name, normalized_first_name FROM pacemakers WHERE id = %s", (legacy_id,)
+        ).fetchone() == ('КАТРИН', 'Екатерина')
+
+    admin = auth.SignedInAccount(1, 'admin', None, is_admin=True)
+    actor = None
+    monkeypatch.setattr(auth, 'request_account', lambda request: actor)
+    with TestClient(app, follow_redirects=False) as client:
+        path = '/admin/names'
+        fields = {'action': 'save', 'variant': 'Катрин', 'canonical': 'Катрин', 'surname': 'Кузнецова'}
+        assert client.get(path).status_code == 401
+        actor = auth.SignedInAccount(2, 'pacer', None)
+        assert client.get(path).status_code == client.post(path, data=fields).status_code == 403
+        actor = admin
+        page = client.get(path)
+        assert page.status_code == 200 and 'Возможные дубли' in page.text
+        assert f'href="/pacemakers/{legacy_id}">Кузнецова Екатерина' in page.text
+        assert client.post(path, data=fields, headers={'Origin': 'https://other.example'}).status_code == 403
+        assert client.post(path, data=fields).status_code == 303
+        assert client.post(path, data=fields).status_code == 422
+        assert db.get_pacemaker_profile(legacy_id).full_name == 'Кузнецова Катрин'
+        assert save_published_result(sample(athlete_name='Кузнецова Katrin'), '00:50')
+        assert len(db.load_registry(search='Кузнецова Катрин').pacemakers) == 2
+        with database() as connection:
+            rule_id, = connection.execute("SELECT id FROM pacemaker_name_rules WHERE surname <> ''").fetchone()
+        assert client.post(path, data={'action': 'delete', 'rule_id': rule_id}).status_code == 303
+        assert db.get_pacemaker_profile(legacy_id).full_name == 'Кузнецова Екатерина'
+        with database() as connection:
+            rule_id, = connection.execute('SELECT id FROM pacemaker_name_rules').fetchone()
+        assert client.post(path, data=dict(fields, rule_id=rule_id, canonical='Катерина', surname='')).status_code == 303
+        assert db.get_pacemaker_profile(legacy_id).full_name == 'Кузнецова Катерина'
 
 
 def test_event_metadata_backfill_and_added_date_fallback(database):

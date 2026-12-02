@@ -8,21 +8,19 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from pacemaker_registry import auth, db
+from pacemaker_registry.names import name_key, normalize_name, read_name_rules
 from pacemaker_registry.profiles import normalize_profile_login
 
 
-def _name_key(name):
-    return ' '.join(name.casefold().replace('ё', 'е').split())
-
-
 def _matching_profiles(connection, last_name, first_name):
-    last_key, first_key = _name_key(last_name), _name_key(first_name)
+    key = (name_key(last_name), name_key(first_name))
     return [
         (pid, f'{last} {first}', account_id)
-        for pid, last, first, account_id in connection.execute(
-            f'SELECT id, last_name, first_name, account_id FROM pacemakers p WHERE {db.PUBLIC_PACEMAKER} ORDER BY id'
+        for pid, source_last, source_first, last, first, account_id in connection.execute(
+            f"""SELECT p.id, p.last_name, p.first_name, {db.PACEMAKER_NAMES}, p.account_id
+                FROM pacemakers p WHERE {db.PUBLIC_PACEMAKER} ORDER BY p.id"""
         )
-        if _name_key(last) == last_key and _name_key(first) == first_key
+        if key in ((name_key(last), name_key(first)), (name_key(source_last), name_key(source_first)))
     ]
 
 
@@ -33,6 +31,7 @@ def _linked_id(connection, account_id):
 
 def _bind_profile(account, last_name, first_name, candidate_id, login, publish_email, use_photo):
     with db.connect_database() as connection:
+        connection.execute('LOCK TABLE pacemaker_name_rules IN SHARE MODE')
         connection.execute('SELECT id FROM accounts WHERE id = %s FOR UPDATE', (account.id,))
         if linked_id := _linked_id(connection, account.id):
             return linked_id
@@ -48,14 +47,16 @@ def _bind_profile(account, last_name, first_name, candidate_id, login, publish_e
             raise ValueError('Профиль с таким именем уже есть. Проверьте список.')
         contacts = [{'type': 'other', 'label': 'Электронная почта', 'value': account.email}] if publish_email and account.email else []
         avatar_key = f'yandex/{account.avatar_id}' if use_photo and account.avatar_url else None
+        normalized = normalize_name(last_name, first_name, read_name_rules(connection))
         return connection.execute(
-            '''INSERT INTO pacemakers (last_name, first_name, account_id, login, contacts, avatar_key)
-               VALUES (%s, %s, %s, %s, %s, %s)
+            '''INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name,
+                                      account_id, login, contacts, avatar_key)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT ((lower(btrim(last_name))), (lower(btrim(first_name))))
                DO UPDATE SET account_id = EXCLUDED.account_id, login = EXCLUDED.login,
                              contacts = EXCLUDED.contacts, avatar_key = EXCLUDED.avatar_key
                RETURNING id''',
-            (last_name, first_name, account.id, login, Jsonb(contacts), avatar_key),
+            (last_name, first_name, *normalized, account.id, login, Jsonb(contacts), avatar_key),
         ).fetchone()[0]
 
 

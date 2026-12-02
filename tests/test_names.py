@@ -1,5 +1,5 @@
 import pytest
-from pacemaker_registry.names import matches_name
+from pacemaker_registry.names import matches_name, normalize_name
 
 
 @pytest.mark.parametrize('query,name,expected', [
@@ -17,3 +17,20 @@ from pacemaker_registry.names import matches_name
 ])
 def test_matching_uses_distinct_name_parts_and_unicode(query, name, expected):
     assert matches_name(name, query) is expected
+
+
+@pytest.mark.parametrize('surname,given,expected', [
+    ('ИВАНОВА-ПЕТРОВА', 'АННА-МАРИЯ', ('Иванова-Петрова', 'Анна-Мария')),
+    ('  ДЕ ЛА КРУЗ  ', '  МАРИЯ   ХОСЕ  ', ('Де Ла Круз', 'Мария Хосе')),
+    ('Zhigalov', 'Sergey', ('Жигалов', 'Сергей')),
+    ('Sergey', 'Zhigalov', ('Жигалов', 'Сергей')),
+    ('KOSMACHEVSKIY', 'Artem', ('Космачевский', 'Артём')),
+    ('ПЕТРОВ', 'Evgeny', ('Петров', 'Евгений')),
+    ('Durand', 'ÉLODIE', ('Durand', 'Élodie')),
+    ('Dolgy', 'Michael', ('Dolgy', 'Michael')),
+    ('НИКОЛАЕВА', 'КАТРИН', ('Николаева', 'Екатерина')),
+    ('Кузнецова', 'Katrin', ('Кузнецова', 'Катрин')),
+])
+def test_normalized_name_is_conservative_and_respects_scoped_rules(surname, given, expected):
+    rules = {('катрин', ''): 'Екатерина', ('катрин', 'кузнецова'): 'Катрин'}
+    assert normalize_name(surname, given, rules) == expected

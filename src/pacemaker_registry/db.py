@@ -13,7 +13,7 @@ from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_
 
 
 from pacemaker_registry.rating import parse_event_rating, parse_pace_rating, EventRatingConfig, PaceRatingConfig, mean_rating, median_rating, pacemaker_rating
-from pacemaker_registry.names import matches_name
+from pacemaker_registry.names import matches_name, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, PacemakerProfile
 from pacemaker_registry.registry import score_result, _sort_pacemakers
 from pacemaker_registry.times import normalize_target_time, target_seconds, parse_distance
@@ -24,6 +24,9 @@ PUBLIC_PACEMAKER = """(p.account_id IS NOT NULL
     OR EXISTS (SELECT 1 FROM race_results rr JOIN events e ON e.id = rr.event_id
                WHERE rr.pacemaker_id = p.id AND e.status = 'available')
     OR NOT EXISTS (SELECT 1 FROM race_results rr WHERE rr.pacemaker_id = p.id))"""
+DISPLAY_LAST_NAME = "COALESCE(p.normalized_last_name, p.last_name)"
+DISPLAY_FIRST_NAME = "COALESCE(p.normalized_first_name, p.first_name)"
+PACEMAKER_NAMES = f"{DISPLAY_LAST_NAME} AS last_name, {DISPLAY_FIRST_NAME} AS first_name"
 
 EVENT_YEAR_CUTOFF = "((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - INTERVAL '1 year')::date"
 
@@ -45,7 +48,7 @@ def _read_rows(connection, query, parameters=()):
 
 
 def _read_results(connection, conditions=(), parameters=(), *, events=None, details=False, include_drafts=False,
-                  order="lower(p.last_name), lower(p.first_name), rr.created_at DESC, lower(e.name)"):
+                  order=f"lower({DISPLAY_LAST_NAME}), lower({DISPLAY_FIRST_NAME}), rr.created_at DESC, lower(e.name)"):
     """Load and score the same result fields for every application view."""
     checkpoints = "rr.checkpoints" if details else """CASE WHEN e.splits_enabled THEN COALESCE((
         SELECT jsonb_agg(jsonb_build_object('segment_distance_km', point->'segment_distance_km',
@@ -57,7 +60,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
     detail_fields = ", rr.pace AS actual_pace, rr.source_url" if details else ""
     query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time,
         {checkpoints} AS checkpoints,
-        p.id AS pacemaker_id, p.last_name, p.first_name, p.avatar_key, COALESCE(history.total_result_count, 0) AS total_result_count,
+        p.id AS pacemaker_id, {PACEMAKER_NAMES}, p.avatar_key, COALESCE(history.total_result_count, 0) AS total_result_count,
         COALESCE(history.recent_result_count, 0) AS recent_result_count,
         e.id AS event_id {event_fields} {detail_fields}
         FROM race_results rr JOIN events e ON e.id = rr.event_id
@@ -146,7 +149,7 @@ def check_database() -> None:
         connection.execute("""SELECT rr.id, e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
-            p.account_id, e.captain_account_id, e.status, e.held_on, e.city
+            p.account_id, p.normalized_last_name, p.normalized_first_name, e.captain_account_id, e.status, e.held_on, e.city
             FROM race_results AS rr
             JOIN events AS e ON e.id = rr.event_id
             JOIN pacemakers AS p ON p.id = rr.pacemaker_id
@@ -158,6 +161,7 @@ def check_database() -> None:
         connection.execute("SELECT score, comment FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
         connection.execute("SELECT m.approved, m.body, m.finish_guidance, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
+        connection.execute("SELECT variant, surname, canonical FROM pacemaker_name_rules LIMIT 0")
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
@@ -166,7 +170,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
     with connect_database() as connection:
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         rows = _read_rows(connection,
-            f"""SELECT p.id, p.last_name, p.first_name, p.motto AS about, p.avatar_key, p.contacts,
+            f"""SELECT p.id, {PACEMAKER_NAMES}, p.motto AS about, p.avatar_key, p.contacts,
                       p.achievements, p.profile_version AS version, p.login, c.name AS city,
                       bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances
                FROM pacemakers p LEFT JOIN cities c ON c.id = p.city_id
@@ -309,9 +313,13 @@ def load_registry(
             parameters += (selected_city_id,)
         search = ' '.join(search.split())
         if search:
-            names = _read_rows(connection, 'SELECT id, last_name, first_name FROM pacemakers')
+            names = connection.execute(
+                f'SELECT p.id, p.last_name, p.first_name, {PACEMAKER_NAMES} FROM pacemakers p'
+            )
             conditions.append('p.id = ANY(%s)')
-            parameters += ([p['id'] for p in names if matches_name(f"{p['last_name']} {p['first_name']}", search)],)
+            parameters += ([pid for pid, source_last, source_first, last, first in names
+                            if matches_name(f'{last} {first}', search)
+                            or matches_name(f'{source_last} {source_first}', search)],)
         results = _read_results(connection, conditions, parameters, events=events_by_id)
 
     pacemakers = _rank_pacemakers(results, rating_formula)
@@ -351,6 +359,8 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
     target_time_type = _target_time_type_from_target_time(target_time)
 
     with connect_database() as connection:
+        connection.execute('LOCK TABLE pacemaker_name_rules IN SHARE MODE')
+        normalized = normalize_name(last_name, first_name, read_name_rules(connection))
         if event_id is None:
             connection.execute(
                 """INSERT INTO events (source_event_id, name, target_time_type, captain_account_id, status)
@@ -371,11 +381,13 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
             raise ValueError("Состав команды можно изменить после завершения модерации.")
 
         pacemaker_id = connection.execute(
-            """INSERT INTO pacemakers (last_name, first_name) VALUES (%s, %s)
+            """INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name)
+               VALUES (%s, %s, %s, %s)
                ON CONFLICT ((lower(btrim(last_name))), (lower(btrim(first_name))))
-               DO UPDATE SET last_name = pacemakers.last_name
+               DO UPDATE SET normalized_last_name = COALESCE(pacemakers.normalized_last_name, EXCLUDED.normalized_last_name),
+                             normalized_first_name = COALESCE(pacemakers.normalized_first_name, EXCLUDED.normalized_first_name)
                RETURNING id""",
-            (last_name, first_name),
+            (last_name, first_name, *normalized),
         ).fetchone()[0]
         inserted = connection.execute(
             """INSERT INTO race_results (pacemaker_id, event_id, source_participant_id, source_url,
