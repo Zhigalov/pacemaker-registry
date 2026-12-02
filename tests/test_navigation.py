@@ -27,7 +27,6 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
     from fastapi.testclient import TestClient
 
     from pacemaker_registry.main import app
-    from pacemaker_registry.rating import RANKING_FORMULAS
 
     response = TestClient(app).get('/about')
     assert response.status_code == 200
@@ -37,9 +36,8 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
         assert f'<details id="{section}" class="rating-methodology">' in response.text
     assert 'href="/support">Открыть форму обращения' in response.text
     assert 'href="/about" aria-current="page"' in response.text
-    for key, (label, _) in RANKING_FORMULAS.items():
-        assert f'<h3>{label}</h3>' in response.text
-        assert f'id="{key}"' in response.text
-    assert '9,750' in response.text
-    assert response.text.count('Сильная сторона') == 6
-    assert response.text.count('Слабая сторона') == 6
+    for heading in ('Оценка выступления', 'Детали расчёта', 'Опыт и качество',
+                    'Две десятки за финиш', 'Дистанция и заданный темп', 'Повторные промахи'):
+        assert heading in response.text
+    for finish in ('2:59:58', '2:59:47'):
+        assert finish in response.text

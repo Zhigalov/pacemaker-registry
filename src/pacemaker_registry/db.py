@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_SUB_MINUTE, RaceResult, ResultImportError
 
 
-from pacemaker_registry.rating import parse_event_rating, parse_pace_rating, EventRatingConfig, PaceRatingConfig, mean_rating, median_rating, pacemaker_rating
+from pacemaker_registry.rating import parse_event_rating, parse_pace_rating, EventRatingConfig, PaceRatingConfig, mean_rating, pacemaker_rating
 from pacemaker_registry.names import matches_name, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, PacemakerProfile
 from pacemaker_registry.registry import score_result, _sort_pacemakers
@@ -58,15 +58,13 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         e.rating_config, e.pace_rating_config, e.splits_enabled, e.captain_account_id, e.status,
         {EVENT_IS_OUTDATED} AS is_outdated"""
     detail_fields = ", rr.pace AS actual_pace, rr.source_url" if details else ""
-    query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time,
+    query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time, rr.ideal_finish_time,
         {checkpoints} AS checkpoints,
         p.id AS pacemaker_id, {PACEMAKER_NAMES}, p.avatar_key, COALESCE(history.total_result_count, 0) AS total_result_count,
-        COALESCE(history.recent_result_count, 0) AS recent_result_count,
         e.id AS event_id {event_fields} {detail_fields}
         FROM race_results rr JOIN events e ON e.id = rr.event_id
         JOIN pacemakers p ON p.id = rr.pacemaker_id
-        LEFT JOIN (SELECT r.pacemaker_id, count(*) AS total_result_count,
-                   count(*) FILTER (WHERE {_recent_event('visible')}) AS recent_result_count FROM race_results r
+        LEFT JOIN (SELECT r.pacemaker_id, count(*) AS total_result_count FROM race_results r
                    JOIN events visible ON visible.id = r.event_id AND visible.status = 'available'
                    GROUP BY r.pacemaker_id) history ON history.pacemaker_id = p.id"""
     if not include_drafts:
@@ -85,7 +83,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
             row['id'], events[event_id], row['distance_km'], row['target_time'], row['chip_time'],
             row.get('actual_pace'), row['checkpoints'], details=details, source_url=row.get('source_url', ''),
             **{key: row[key] for key in ('pacemaker_id', 'last_name', 'first_name',
-                                        'avatar_key', 'total_result_count', 'recent_result_count')},
+                                        'avatar_key', 'total_result_count', 'ideal_finish_time')},
         ))
     return results
 
@@ -100,9 +98,13 @@ def get_result_details(result_id: int) -> ResultDetails | None:
                          result.event, result.details(), result.pacemaker_id)
 
 
-def update_result_target_time(result_id: int, target_time: str, previous_target_time: str) -> bool:
-    """Change only the flag; refuse to overwrite a concurrently edited result."""
+def update_result_target_time(result_id: int, target_time: str, previous_target_time: str, *,
+                              ideal_finish_time: str | None = None,
+                              previous_ideal_finish_time: str | None = None) -> bool:
+    """Refuse to overwrite concurrently edited finish settings."""
     target_time = normalize_target_time(target_time)
+    update_ideal = ideal_finish_time is not None
+    ideal_finish_time = normalize_target_time(ideal_finish_time) if ideal_finish_time else None
     with connect_database() as connection:
         # Import, flag edits and submission share the event lock.
         event = connection.execute(
@@ -112,9 +114,12 @@ def update_result_target_time(result_id: int, target_time: str, previous_target_
         if event is None or event[0] == EventStatus.PENDING_REVIEW:
             return False
         return connection.execute(
-            """UPDATE race_results SET target_time = %s
-               WHERE id = %s AND target_time = %s RETURNING id""",
-            (target_time, result_id, previous_target_time),
+            """UPDATE race_results SET target_time = %s,
+                   ideal_finish_time = CASE WHEN %s THEN %s ELSE ideal_finish_time END
+               WHERE id = %s AND target_time = %s
+                 AND (NOT %s OR ideal_finish_time IS NOT DISTINCT FROM %s) RETURNING id""",
+            (target_time, update_ideal, ideal_finish_time, result_id, previous_target_time,
+             update_ideal, previous_ideal_finish_time),
         ).fetchone() is not None
 
 
@@ -146,7 +151,7 @@ def connect_database() -> Connection[Any]:
 def check_database() -> None:
     """A reachable server without the application's schema is not ready."""
     with connect_database() as connection:
-        connection.execute("""SELECT rr.id, e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
+        connection.execute("""SELECT rr.id, rr.ideal_finish_time, e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
             p.account_id, p.normalized_last_name, p.normalized_first_name, p.merged_into_id,
@@ -166,7 +171,7 @@ def check_database() -> None:
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
-                          with_results: bool = True, rating_formula=mean_rating,
+                          with_results: bool = True,
                           include_rank: bool = False) -> PacemakerProfile | None:
     with connect_database() as connection:
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
@@ -191,12 +196,12 @@ def get_pacemaker_profile(pacemaker_id: int, *,
             )
         recent_results = [result for result in results if not result.event.is_outdated]
         if include_rank and recent_results:
-            ranked = _rank_pacemakers(_read_results(connection, (_recent_event('e'),)), rating_formula)
+            ranked = _rank_pacemakers(_read_results(connection, (_recent_event('e'),)))
             rank = next(position for position, pacer in enumerate(ranked, 1) if pacer.id == pacemaker_id)
     return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=tuple(row['achievements']),
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
-                            rating=pacemaker_rating(recent_results, rating_formula), rank=rank)
+                            rating=pacemaker_rating(recent_results), rank=rank)
 
 
 def _city_options(connection):
@@ -251,7 +256,7 @@ def save_pacemaker_profile(pacemaker_id: int, version: int, about: str,
 REGISTRY_PAGE_SIZE = 25
 
 
-def _rank_pacemakers(results, rating_formula):
+def _rank_pacemakers(results):
     grouped = defaultdict(list)
     for result in results:
         grouped[result.pacemaker_id].append(result)
@@ -260,10 +265,10 @@ def _rank_pacemakers(results, rating_formula):
         first = performances[0]
         pacemakers.append(RegistryPacemaker(
             pid, f"{first.last_name} {first.first_name}", first.last_name[0] + first.first_name[0],
-            pacemaker_rating(performances, rating_formula), tuple(performances),
-            first.total_result_count, first.avatar_key, recent_result_count=first.recent_result_count,
+            pacemaker_rating(performances), tuple(performances),
+            first.total_result_count, first.avatar_key,
         ))
-    return _sort_pacemakers(pacemakers, filtered_count=rating_formula is median_rating)
+    return _sort_pacemakers(pacemakers)
 
 
 def load_registry(
@@ -273,7 +278,6 @@ def load_registry(
     search: str = "",
     page: int | None = None,
     page_size: int = REGISTRY_PAGE_SIZE,
-    rating_formula=mean_rating,
     *,
     city_id: int | None = None,
 ) -> Registry:
@@ -327,7 +331,7 @@ def load_registry(
                                  or matches_name(f'{last} {first}', search, surname=last, rules=rules)}),)
         results = _read_results(connection, conditions, parameters, events=events_by_id)
 
-    pacemakers = _rank_pacemakers(results, rating_formula)
+    pacemakers = _rank_pacemakers(results)
     count = len(pacemakers)
     page_count = max(1, (count + page_size - 1) // page_size)
     if page is not None:

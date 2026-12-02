@@ -11,7 +11,6 @@ from psycopg.rows import dict_row
 
 from pacemaker_registry import auth, db
 from pacemaker_registry.avatars import yandex_avatar_url
-from pacemaker_registry.filters import Filters
 
 router = APIRouter()
 GUEST_COOKIE = '__Host-pacers-review'
@@ -73,7 +72,7 @@ def _save_review(pacemaker_id, event_id, token, account_id, score, comment):
 
 @router.post('/pacemakers/{pacemaker_id}/reviews')
 def save_review(
-    request: Request, pacemaker_id: int, filters: Filters,
+    request: Request, pacemaker_id: int,
     score: Annotated[int, Form(ge=1, le=5)],
     event_id: Annotated[int, Form(ge=0, le=MAX_DB_ID)] = 0,
     comment: Annotated[str, Form(max_length=1000)] = '',
@@ -99,14 +98,14 @@ def save_review(
     if not saved:
         message = 'У пейсмейкера нет выступления на этом соревновании.' if event_id else 'Пейсмейкер не найден.'
         raise HTTPException(404, message)
-    location = filters.formula_url(f'/pacemakers/{pacemaker_id}', review_saved='true')
+    location = f'/pacemakers/{pacemaker_id}?review_saved=true'
     response = RedirectResponse(location + '#reviews', status_code=303, headers={'Cache-Control': 'no-store'})
     if new_token and account is None:
         response.set_cookie(GUEST_COOKIE, token, max_age=GUEST_MAX_AGE, **auth.COOKIE_OPTIONS)
     return response
 
 
-def _update_comment(pacemaker_id, event_id, author_id, comment, filters):
+def _update_comment(pacemaker_id, event_id, author_id, comment):
     if not 0 < pacemaker_id <= MAX_DB_ID:
         raise HTTPException(404, 'Пейсмейкер не найден.')
     try:
@@ -121,13 +120,13 @@ def _update_comment(pacemaker_id, event_id, author_id, comment, filters):
     if not updated:
         raise HTTPException(404, 'Комментарий не найден.')
     notice = 'comment_removed' if comment is None else 'comment_edited'
-    location = filters.formula_url(f'/pacemakers/{pacemaker_id}', **{notice: 'true'})
+    location = f'/pacemakers/{pacemaker_id}?{notice}=true'
     return RedirectResponse(location + '#reviews', status_code=303, headers={'Cache-Control': 'no-store'})
 
 
 @router.post('/pacemakers/{pacemaker_id}/reviews/edit-comment')
 def edit_review_comment(
-    request: Request, pacemaker_id: int, filters: Filters,
+    request: Request, pacemaker_id: int,
     author_id: Annotated[int, Form(gt=0, le=MAX_DB_ID)],
     event_id: Annotated[int, Form(ge=0, le=MAX_DB_ID)],
     comment: Annotated[str, Form(min_length=1, max_length=1000)],
@@ -137,16 +136,16 @@ def edit_review_comment(
     comment = comment.strip()
     if not comment:
         raise HTTPException(422, 'Введите текст комментария.')
-    return _update_comment(pacemaker_id, event_id, author_id, comment, filters)
+    return _update_comment(pacemaker_id, event_id, author_id, comment)
 
 
 @router.post('/pacemakers/{pacemaker_id}/reviews/remove-comment')
 def remove_review_comment(
-    request: Request, pacemaker_id: int, filters: Filters,
+    request: Request, pacemaker_id: int,
     author_id: Annotated[int, Form(gt=0, le=MAX_DB_ID)],
     event_id: Annotated[int, Form(ge=0, le=MAX_DB_ID)],
 ):
     account = auth.require_write(request)
     if account.id != author_id and not account.is_admin:
         raise HTTPException(403, 'Удалять комментарий может его автор или администратор.')
-    return _update_comment(pacemaker_id, event_id, author_id, None, filters)
+    return _update_comment(pacemaker_id, event_id, author_id, None)

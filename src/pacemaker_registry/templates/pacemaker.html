@@ -9,7 +9,7 @@
 <script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
 {% endblock %}
 {% block content %}
-<nav class="profile-breadcrumb"><a href="{{ filters.formula_url('/') }}">← Рейтинг пейсмейкеров</a></nav>
+<nav class="profile-breadcrumb"><a href="/">← Рейтинг пейсмейкеров</a></nav>
 {% if saved %}<p class="success-message" role="status">Профиль сохранён.</p>{% endif %}
 <section class="profile-intro" aria-labelledby="profile-name">
   <div class="profile-avatar" aria-label="Фотография пейсмейкера">
@@ -42,7 +42,7 @@
     {% if profile.donation_url %}
     <a class="button button--primary profile-support" href="{{ profile.donation_url }}" target="_blank" rel="noopener noreferrer" aria-label="Поддержать через CloudTips (откроется в новой вкладке)">Поддержать <span aria-hidden="true">↗</span></a>
     {% endif %}
-    {% if can_edit_profile %}<a class="button profile-edit-link" href="{{ filters.formula_url('/pacemakers/' ~ profile.id ~ '/edit') }}">Редактировать</a>{% endif %}
+    {% if can_edit_profile %}<a class="button profile-edit-link" href="/pacemakers/{{ profile.id }}/edit">Редактировать</a>{% endif %}
   </div>
   {% endif %}
 </section>
@@ -62,7 +62,7 @@
     <h2 id="performances-title">Выступления <span>{{ profile.results|length }}</span></h2>
   </div>
   {% if profile.results %}<div class="profile-results-grid">
-    {% for result in profile.results %}{{ result_card(result, filters) }}{% endfor %}
+    {% for result in profile.results %}{{ result_card(result) }}{% endfor %}
   </div>{% else %}<p class="event-note">В реестре пока нет выступлений этого пейсмейкера.</p>{% endif %}
 </section>
     {% include "_reviews.html" %}

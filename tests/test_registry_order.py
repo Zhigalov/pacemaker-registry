@@ -17,7 +17,7 @@ def result(event_id, chip):
     return RegistryCard(1, event_id, "Забег", "10", "01:00", chip, 10, None, 10)
 
 
-def test_sort_uses_displayed_rating_then_performances_then_absolute_mean_then_name():
+def test_sort_uses_exact_rating_then_performances_then_absolute_mean_then_name():
     a = RegistryPacemaker(1, "А Первый", "АП", 10, (result(1, "01:00:01"),))
     b = replace(a, id=2, full_name="Б Второй", results=(result(1, "00:59:50"), result(2, "01:00:10")))
     c = replace(b, id=3, full_name="В Третий", results=(result(1, "00:59:58"), result(2, "01:00:04")))
@@ -33,16 +33,12 @@ def test_sort_uses_displayed_rating_then_performances_then_absolute_mean_then_na
 
 
 
-def test_two_distances_outrank_one_when_displayed_rating_is_equal():
-    dyskin = RegistryPacemaker(1, "Дыскин Артём", "ДА", 10, (result(1, "01:00:00"),))
-    andreev = RegistryPacemaker(2, "Андреев Артем", "АА", 9.996847330473258,
-                               (result(2, "00:59:53"), result(2, "00:59:58")))
-    assert format(andreev.rating, '.1f') == format(dyskin.rating, '.1f') == '10.0'
-    assert andreev.performance_count == 2
-    assert [p.id for p in _sort_pacemakers([dyskin, andreev])] == [2, 1]
-    # Within a displayed tie, a tiny raw-score difference must not override accuracy.
-    precise = replace(andreev, id=3, rating=9.96, results=(result(2, "01:00:01"), result(2, "01:00:01")))
-    assert [p.id for p in _sort_pacemakers([andreev, precise])] == [3, 2]
+def test_unrounded_rating_decides_an_apparent_tie():
+    precise = RegistryPacemaker(2, "Б Второй", "БВ", 8.457, (result(1, "00:59:58"),))
+    other = replace(precise, id=1, full_name="А Первый", rating=8.458,
+                    results=(result(1, "00:59:47"),))
+    assert format(precise.rating, '.1f') == format(other.rating, '.1f') == '8.5'
+    assert [p.id for p in _sort_pacemakers([precise, other])] == [1, 2]
 
 
 @pytest.mark.anyio

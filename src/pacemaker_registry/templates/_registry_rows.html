@@ -2,13 +2,13 @@
           {% for pacemaker in visible_pacemakers %}
             <article class="pacemaker-row">
               <header class="pacemaker-profile">
-                <a class="pacemaker-avatar" href="{{ filters.formula_url('/pacemakers/' ~ pacemaker.id) }}" aria-label="Профиль: {{ pacemaker.full_name }}">
+                <a class="pacemaker-avatar" href="/pacemakers/{{ pacemaker.id }}" aria-label="Профиль: {{ pacemaker.full_name }}">
                   <span aria-hidden="true">{{ pacemaker.initials }}</span>
                   {% set photo_url = pacemaker.avatar_key | avatar_url %}
                   {% if photo_url %}<img src="{{ photo_url }}" alt="" width="45" height="45" loading="lazy" decoding="async" data-avatar-image>{% endif %}
                 </a>
                 <div>
-                  <h2><a class="pacemaker-name-link" href="{{ filters.formula_url('/pacemakers/' ~ pacemaker.id) }}">{{ pacemaker.full_name }}</a></h2>
+                  <h2><a class="pacemaker-name-link" href="/pacemakers/{{ pacemaker.id }}">{{ pacemaker.full_name }}</a></h2>
                   <span class="pacemaker-event-count" title="Количество выступлений за всю историю, включая разные дистанции одного соревнования">Выступлений: {{ pacemaker.performance_count }}</span>
                   <span class="pacemaker-rank">Место <strong>{{ rank_offset + loop.index }}</strong></span>
                 </div>

@@ -1,9 +1,11 @@
 """Finish and segment-pace models, configured independently for each event."""
 
 from dataclasses import asdict, dataclass
-from enum import StrEnum
-from math import exp, isfinite, sqrt
-from statistics import median
+from math import exp, fsum, isfinite
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pacemaker_registry.registry import ScoredResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,59 +140,41 @@ def mean_rating(results) -> float | None:
     return sum(result.rating for result in results) / len(results) if results else None
 
 
-def pacemaker_rating(results, formula=mean_rating) -> float | None:
-    """The selected formula receives complete scored performances, not just an average."""
-    return formula(results)
+BASE_RATING = 8
+BASE_PERFORMANCES = 3
+SERIOUS_MISS_THRESHOLD = 6
+SERIOUS_MISS_WEIGHT = 0.25
+PRECISION_WEIGHT = 0.02
+PRECISION_REFERENCE_SECONDS = 15
+DIFFICULTY_WEIGHT = 0.04
+REFERENCE_DISTANCE_KM = 21.0975
+REFERENCE_PACE_SECONDS = 300
 
 
-def smoothed_rating(results):
-    return (sum(result.rating for result in results) + 3 * 8) / (len(results) + 3) if results else None
-
-
-def experience_rating(results):
-    count = len(results)
-    return mean_rating(results) + count / (count + 5) if count else None
-
-
-def median_rating(results):
-    return median(result.rating for result in results) if results else None
-
-
-def best_ten_rating(results):
+def pacemaker_rating(results: list["ScoredResult"]) -> float | None:
+    """Rate each distance, smooth the history and account for repeated misses."""
     if not results:
         return None
-    best = sorted((result.rating for result in results), reverse=True)[:10]
-    return (sum(best) + (10 - len(best)) * 8) / 10
 
+    scores = []
+    severities = []
+    for result in results:
+        shortfall = max(0, SERIOUS_MISS_THRESHOLD - result.rating)
+        severities.append(shortfall / SERIOUS_MISS_THRESHOLD)
+        quality = result.rating + (1 - SERIOUS_MISS_WEIGHT) * shortfall
 
-def reliability_rating(results):
+        error = abs(result.ideal_finish_deviation)
+        precision_loss = error / (error + PRECISION_REFERENCE_SECONDS)
+        distance = float(result.distance)
+        pace = result.target_seconds / distance
+        difficulty = (distance / (distance + REFERENCE_DISTANCE_KM)
+                      + REFERENCE_PACE_SECONDS / (pace + REFERENCE_PACE_SECONDS)) / 2
+        scores.append(quality * (1 - PRECISION_WEIGHT * precision_loss
+                                 - DIFFICULTY_WEIGHT * (1 - difficulty)))
+
     count = len(results)
-    if not count:
-        return None
-    successes = sum(result.rating >= 9 for result in results)
-    if not successes:
-        return 0.0
-    proportion = successes / count
-    confidence = 1.96
-    adjustment = confidence ** 2 / count
-    margin = confidence * sqrt((proportion * (1 - proportion) + adjustment / 4) / count)
-    return 10 * (proportion + adjustment / 2 - margin) / (1 + adjustment)
-
-
-class RankingFormula(StrEnum):
-    MEAN = "mean"
-    SMOOTHED = "smoothed"
-    EXPERIENCE = "experience"
-    MEDIAN = "median"
-    BEST_TEN = "best-ten"
-    RELIABILITY = "reliability"
-
-
-RANKING_FORMULAS = {
-    RankingFormula.MEAN: ("Средняя температура", mean_rating),
-    RankingFormula.SMOOTHED: ("Десятку докажи", smoothed_rating),
-    RankingFormula.EXPERIENCE: ("За выслугу ног", experience_rating),
-    RankingFormula.MEDIAN: ("Без драмы", median_rating),
-    RankingFormula.BEST_TEN: ("Зал славы", best_ten_rating),
-    RankingFormula.RELIABILITY: ("Без авось", reliability_rating),
-}
+    smoothed = (fsum(scores) + BASE_PERFORMANCES * BASE_RATING) / (count + BASE_PERFORMANCES)
+    total_severity = fsum(severities)
+    repeated_severity = total_severity - max(severities)
+    penalty = (total_severity / count) * (repeated_severity / (1 + repeated_severity))
+    return smoothed * (1 - penalty)

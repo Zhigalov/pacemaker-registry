@@ -31,6 +31,7 @@ class RegistryCard:
     splits_rating: float | None
     rating: float
     splits_enabled: bool = field(default=True, kw_only=True)
+    ideal_finish_time: str | None = field(default=None, kw_only=True)
 
     @property
     def target_time_display(self) -> str:
@@ -43,6 +44,10 @@ class RegistryCard:
     @property
     def time_deviation(self) -> int:
         return _time_difference_seconds(self.target_time, self.chip_time)
+
+    @property
+    def ideal_finish_deviation(self) -> int:
+        return _time_difference_seconds(self.ideal_finish_time or self.target_time, self.chip_time)
 
     @property
     def finish_difference_display(self) -> str:
@@ -71,7 +76,6 @@ class RegistryPacemaker:
     results: tuple["RegistryCard | ScoredResult", ...]
     total_result_count: int = 0
     avatar_key: str | None = None
-    recent_result_count: int | None = None
 
     @property
     def performance_count(self) -> int:
@@ -79,7 +83,7 @@ class RegistryPacemaker:
 
     @property
     def mean_finish_deviation(self) -> float:
-        return (sum(abs(result.time_deviation)
+        return (sum(abs(result.ideal_finish_deviation)
                     for result in self.results) / len(self.results)) if self.results else float("inf")
 
 

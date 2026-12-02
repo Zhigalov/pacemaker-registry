@@ -4,8 +4,8 @@ from functools import lru_cache
 from hashlib import sha256
 from dataclasses import asdict, replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
@@ -38,10 +38,11 @@ from pacemaker_registry.db import (
 )
 from pacemaker_registry.rating import (
     default_event_rating, parse_event_rating, rating_color_style,
-    PaceRatingConfig, parse_pace_rating, RANKING_FORMULAS,
+    EventRatingConfig, PaceRatingConfig, parse_pace_rating, pacemaker_rating,
 )
 from pacemaker_registry.imports import InvalidResultUrl, ResultImportError, guess_target_time
-from pacemaker_registry.models import EventStatus
+from pacemaker_registry.models import EventStatus, RegistryEvent
+from pacemaker_registry.registry import score_result
 from pacemaker_registry.sources import load_race_result, result_source_links as _result_source_links
 from pacemaker_registry.times import format_target_time, normalize_target_time
 from pacemaker_registry.avatars import avatar_url
@@ -124,7 +125,7 @@ def home(
         registry = load_registry(
             filters.event_id or None, min_events=filters.min_events,
             distance_km=filters.distance_km, search=filters.q, page=page,
-            rating_formula=RANKING_FORMULAS[filters.formula][1], city_id=filters.city_id or None,
+            city_id=filters.city_id or None,
         )
         if not fragment and filters.event_id and registry.selected_event_id is None:
             event = get_event(filters.event_id)
@@ -141,7 +142,6 @@ def home(
         request=request, name="registry_fragment.html" if fragment else "index.html",
         context={"registry": registry, "registry_error": registry_error,
                  "visible_pacemakers": registry.pacemakers, "filters": filters,
-                 "ranking_formulas": RANKING_FORMULAS,
                  "rank_offset": (page - 1) * REGISTRY_PAGE_SIZE,
                  "all_events_url": replace(filters, event_id=0).url(),
                  "page": page, "page_count": page_count,
@@ -210,14 +210,28 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
 
 @app.get("/about", response_class=HTMLResponse)
 def about_page(request: Request):
-    examples = ((10, 10, 10, 9), (10, 10))
-    performances = [tuple(SimpleNamespace(rating=score) for score in scores) for scores in examples]
-    formulas = {
-        key: (label, *(calculate(results) for results in performances))
-        for key, (label, calculate) in RANKING_FORMULAS.items()
+    event = RegistryEvent(0, "Пример", splits_enabled=False,
+                          rating_config=EventRatingConfig(right_bad=70, right_score=3))
+
+    def example(chip_time, *, distance="42.195", flag="03:00"):
+        return score_result(0, event, Decimal(distance), flag, chip_time, None, ())
+
+    perfect = example("03:00:00")
+    nine = example("03:00:10")
+    eight = example("03:00:20")
+    miss = example("03:01:10")
+    histories = {
+        "one": [perfect], "two": [perfect] * 2, "five_nine": [perfect] * 5 + [nine],
+        "six_eights": [eight] * 6, "five": [perfect] * 5, "ten_nine": [perfect] * 10 + [nine],
+        "precise": [example("02:59:58")], "less_precise": [example("02:59:47")],
+        "half": [example("01:30:00", distance="21.0975", flag="01:30")],
+        "slower_half": [example("01:45:00", distance="21.0975", flag="01:45")],
+        "ten": [perfect] * 10, "one_miss": [perfect] * 10 + [miss], "two_misses": [perfect] * 10 + [miss] * 2,
+        "four": [perfect] * 2 + [miss] * 2, "twenty": [perfect] * 18 + [miss] * 2,
     }
+    examples = {key: pacemaker_rating(results) for key, results in histories.items()}
     return templates.TemplateResponse(
-        request=request, name="about.html", context={"examples": examples, "formulas": formulas},
+        request=request, name="about.html", context={"examples": examples},
     )
 
 
@@ -388,8 +402,10 @@ def _load_result_or_404(request: Request, result_id: int):
 
 
 def _result_response(request, details, filters, *,
-                     target_time=None, error=None, saved=False, status_code=200):
+                     target_time=None, ideal_finish_time=None, error=None, saved=False, status_code=200):
     source_url, source_event_url = _result_source_links(details.source_url)
+    stored_ideal = details.result.ideal_finish_time
+    displayed_ideal = format_target_time(stored_ideal) if stored_ideal else ""
     return templates.TemplateResponse(
         request=request, name="result.html",
         context={
@@ -399,9 +415,10 @@ def _result_response(request, details, filters, *,
             "finish_config": asdict(details.event.formula),
             "pace_config": asdict(details.event.pace_formula),
             "back_url": f"/events/{details.event.id}#team" if not details.event.is_public or details.event.is_outdated else filters.url(),
-            "filters": filters,
             "edit_url": filters.url(f"/results/{details.result.id}/target-time"),
             "target_time_value": details.result.target_time_display if target_time is None else target_time,
+            "ideal_finish_time_display": displayed_ideal,
+            "ideal_finish_time_value": displayed_ideal if ideal_finish_time is None else ideal_finish_time,
             "error": error, "saved": saved,
         },
         status_code=status_code,
@@ -425,6 +442,9 @@ def edit_result_target_time(
     previous_target_time: Annotated[str, Form(max_length=20)],
     filters: Filters,
     target_time_format: Annotated[Literal["duration"] | None, Form()] = None,
+    ideal_finish_time: Annotated[str | None, Form(max_length=20)] = None,
+    previous_ideal_finish_time: Annotated[str | None, Form(max_length=20)] = None,
+    edit_ideal: Annotated[bool, Form()] = False,
 ):
     account = auth.require_write(request)
     details = _load_result_or_404(request, result_id)
@@ -432,25 +452,40 @@ def edit_result_target_time(
     if details.event.status == EventStatus.PENDING_REVIEW:
         raise HTTPException(409, "Результат на модерации.")
     target_time = target_time.strip()
+    if edit_ideal or ideal_finish_time is not None:
+        ideal_finish_time = (ideal_finish_time or "").strip()
+    minutes_seconds = target_time_format == "duration"
     try:
-        target_time = normalize_target_time(target_time, minutes_seconds=target_time_format == "duration")
+        target_time = normalize_target_time(target_time, minutes_seconds=minutes_seconds)
     except ValueError as error:
         return _result_response(
-            request, details, filters, target_time=target_time,
+            request, details, filters, target_time=target_time, ideal_finish_time=ideal_finish_time,
             error=str(error), status_code=422,
         )
+    if ideal_finish_time:
+        try:
+            ideal_finish_time = normalize_target_time(ideal_finish_time, minutes_seconds=minutes_seconds)
+        except ValueError:
+            return _result_response(
+                request, details, filters, target_time=format_target_time(target_time), ideal_finish_time=ideal_finish_time,
+                error="Укажите идеальное время финиша в формате ММ:СС или ЧЧ:ММ:СС.", status_code=422,
+            )
     try:
-        updated = update_result_target_time(result_id, target_time, previous_target_time)
+        updated = update_result_target_time(
+            result_id, target_time, previous_target_time, ideal_finish_time=ideal_finish_time,
+            previous_ideal_finish_time=previous_ideal_finish_time or None,
+        )
     except (PsycopgError, RuntimeError):
         return _result_response(
             request, details, filters, target_time=format_target_time(target_time),
+            ideal_finish_time=format_target_time(ideal_finish_time) if ideal_finish_time else ideal_finish_time,
             error="Не удалось сохранить время. Проверьте текущее значение и попробуйте ещё раз.", status_code=503,
         )
     if not updated:
         details = _load_result_or_404(request, result_id)
         return _result_response(
-            request, details, filters, target_time=format_target_time(target_time),
-            error="Время уже изменено в другой вкладке. Сравните с текущей целью и подтвердите сохранение ещё раз.",
+            request, details, filters,
+            error="Время уже изменено в другой вкладке. Проверьте текущие значения и повторите изменение.",
             status_code=409,
         )
     return RedirectResponse(filters.url(f"/results/{result_id}", saved='true'), status_code=303)

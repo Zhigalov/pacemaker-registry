@@ -31,11 +31,11 @@ class ScoredResult:
     first_name: str = ""
     avatar_key: str | None = None
     total_result_count: int = 0
-    recent_result_count: int = 0
     actual_pace: str | None = None
     source_url: str = ""
     checkpoints: tuple = ()
     segments: tuple = ()
+    ideal_finish_time: str | None = None
 
     @property
     def rating(self) -> float:
@@ -45,11 +45,16 @@ class ScoredResult:
     def time_deviation(self) -> int:
         return self.score.finish_deviation
 
+    @property
+    def ideal_finish_deviation(self) -> int:
+        ideal = _target_time_seconds(self.ideal_finish_time) if self.ideal_finish_time else self.target_seconds
+        return self.chip_seconds - ideal
+
     def card(self) -> RegistryCard:
         return RegistryCard(
             self.id, self.event.id, self.event.name, format_distance(self.distance),
             self.target_time, self.chip_time, self.score.finish_rating, self.score.splits_rating,
-            self.rating, splits_enabled=self.event.splits_enabled,
+            self.rating, splits_enabled=self.event.splits_enabled, ideal_finish_time=self.ideal_finish_time,
         )
 
     def details(self) -> RegistryResult:
@@ -155,20 +160,13 @@ def _format_time_difference(seconds: int) -> str:
     return f"{sign}{minutes}:{remaining_seconds:02d}"
 
 
-def _sort_pacemakers(
-    pacemakers: list[RegistryPacemaker], *, filtered_count: bool = False,
-) -> tuple[RegistryPacemaker, ...]:
-    def performances_for_tiebreak(pacemaker):
-        if filtered_count:
-            return len(pacemaker.results)
-        return pacemaker.recent_result_count if pacemaker.recent_result_count is not None else pacemaker.performance_count
-
+def _sort_pacemakers(pacemakers: list[RegistryPacemaker]) -> tuple[RegistryPacemaker, ...]:
     return tuple(
         sorted(
             pacemakers,
             key=lambda pacemaker: (
-                -float(format(pacemaker.rating, ".1f")),
-                -performances_for_tiebreak(pacemaker),
+                -pacemaker.rating,
+                -len(pacemaker.results),
                 pacemaker.mean_finish_deviation,
                 pacemaker.full_name.casefold(),
                 pacemaker.id,

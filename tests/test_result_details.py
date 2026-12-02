@@ -37,7 +37,7 @@ async def test_detail_renders_every_split_readonly_graphs_and_context(monkeypatc
     assert '<td>42</td>' in response.text
     assert 'Тестов &lt;Первый&gt;' in response.text
     assert 'data-rating-widget' in response.text and 'data-pace-widget' in response.text
-    assert 'Изменить время на флаге' in response.text
+    assert 'Изменить настройки финиша' in response.text
     assert 'name="previous_target_time" value="03:30"' in response.text
     assert 'action="/results/12/target-time?event_id=1&amp;min_events=3"' in response.text
     assert 'data-event-rating' not in response.text and 'data-pace-rating' not in response.text
@@ -147,7 +147,7 @@ async def test_edit_flag_redirects_preserves_filters_and_recalculates(monkeypatc
                                           sample.result.chip_time, sample.result.actual_pace,
                                           sample.result.checkpoints, details=True).details()
         return db.ResultDetails(sample.athlete_name, sample.source_url, sample.event, result, sample.pacemaker_id)
-    def save(result_id, value, previous):
+    def save(result_id, value, previous, **kwargs):
         nonlocal target
         calls.append((result_id, value, previous))
         target = value
@@ -163,7 +163,7 @@ async def test_edit_flag_redirects_preserves_filters_and_recalculates(monkeypatc
         assert response.headers['location'] == '/results/12?event_id=1&min_events=3&saved=true'
         page = await client.get(response.headers['location'])
     assert page.status_code == 200
-    assert 'Время на флаге сохранено' in page.text
+    assert 'Настройки финиша сохранены' in page.text
     assert 'Итог: 60% финиш + 40% темп' in page.text
     assert 'name="previous_target_time" value="03:29:30"' in page.text
     markers = [json.loads(value) for value in re.findall(
@@ -192,7 +192,7 @@ async def test_edit_flag_rejects_invalid_values_without_saving(monkeypatch, valu
 
 @pytest.mark.anyio
 async def test_edit_flag_handles_missing_conflict_and_database_error(monkeypatch):
-    def fail(*args): raise RuntimeError('secret database error')
+    def fail(*args, **kwargs): raise RuntimeError('secret database error')
     monkeypatch.setattr(main, 'get_result_details', lambda *args, **kwargs: details())
     payload = {'target_time': '03:29', 'previous_target_time': '03:30'}
     async with AsyncClient(transport=ASGITransport(app=main.app), base_url='http://test') as client:
@@ -201,7 +201,7 @@ async def test_edit_flag_handles_missing_conflict_and_database_error(monkeypatch
         assert response.status_code == 503
         assert 'value="03:29:00"' in response.text
         assert 'secret database error' not in response.text
-        monkeypatch.setattr(main, 'update_result_target_time', lambda *args: False)
+        monkeypatch.setattr(main, 'update_result_target_time', lambda *args, **kwargs: False)
         response = await client.post('/results/12/target-time', data=payload)
         assert response.status_code == 409
         assert 'Время уже изменено' in response.text
@@ -212,7 +212,7 @@ async def test_edit_flag_handles_missing_conflict_and_database_error(monkeypatch
 @pytest.mark.anyio
 async def test_result_back_links_and_flag_edit_keep_distance_filter(monkeypatch):
     monkeypatch.setattr(main, 'get_result_details', lambda *args, **kwargs: details())
-    monkeypatch.setattr(main, 'update_result_target_time', lambda *args: True)
+    monkeypatch.setattr(main, 'update_result_target_time', lambda *args, **kwargs: True)
     query = 'event_id=1&min_events=3&include_splits=false&distance_km=42.200'
     async with AsyncClient(transport=ASGITransport(app=main.app), base_url='http://test') as client:
         page = await client.get('/results/12?' + query)
@@ -233,7 +233,7 @@ async def test_result_navigation_and_flag_edit_preserve_name_search(monkeypatch)
     import html
     from urllib.parse import parse_qs,urlsplit
     monkeypatch.setattr(main, 'get_result_details', lambda *args, **kwargs: details())
-    monkeypatch.setattr(main, 'update_result_target_time', lambda *args: True)
+    monkeypatch.setattr(main, 'update_result_target_time', lambda *args, **kwargs: True)
     params={'q':'Петров Иван','distance_km':'42.2','event_id':1,'min_events':2,'include_splits':'false'}
     async with AsyncClient(transport=ASGITransport(app=main.app), base_url='http://test') as client:
         page = await client.get('/results/12', params=params)

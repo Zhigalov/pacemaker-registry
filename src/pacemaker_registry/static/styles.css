@@ -670,7 +670,7 @@ tbody tr:hover { background: #fbfcfc; }
 
 .registry-filter {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(7rem, .65fr) minmax(9rem, .7fr) minmax(12rem, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(7rem, .65fr) minmax(9rem, .7fr);
   align-items: end;
   gap: 1rem;
 }
@@ -811,13 +811,12 @@ tbody tr:hover { background: #fbfcfc; }
 }
 
 @media (max-width: 66rem) {
-  .registry-filter { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .registry-filter-field--formula { grid-column: span 2; }
+  .registry-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 40rem) {
   .registry-toolbar { padding: .75rem; }
   .registry-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-  .registry-filter-field:is(.registry-filter-field--event, .registry-filter-field--city, .registry-filter-field--formula) { grid-column: 1 / -1; }
+  .registry-filter-field:is(.registry-filter-field--event, .registry-filter-field--city) { grid-column: 1 / -1; }
   .registry-filter select { font-size: 1rem; }
   .filter-suggest input { font-size: 1rem; }
   .filter-hint { left: auto; right: 0; }
@@ -1420,21 +1419,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .registry-search-clear { flex: 0 0 2.5rem; display: grid; place-items: center; height: 2.85rem; border-radius: .65rem; background: #edf5f0; color: #176f59; text-decoration: none; font-size: 1.4rem; }
 .registry-search-control .button { flex: 0 0 auto; }
 
-
-.rating-filter-label { display: flex; align-items: center; gap: .45rem; }
-.rating-formula-help {
-  display: inline-grid;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 50%;
-  background: #e5f1ec;
-  color: #176f59;
-  font-size: .85rem;
-  font-weight: 750;
-  text-decoration: none;
-}
-.rating-formula-help:hover { background: #d7ebe2; }
 
 @media (max-width: 40rem) {
   .site-menu-link { padding-inline: .35rem; }

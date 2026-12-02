@@ -73,6 +73,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0021_event_moderation_finish_guidance.sql',
         '0022_pacemaker_names.sql',
         '0023_pacemaker_redirects.sql',
+        '0024_ideal_finish_time.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -152,9 +153,9 @@ def test_merged_profile_keeps_old_links_search_and_import(database):
     assert [profile.id for profile in registry.pacemakers] == [target]
     assert registry.result_count == 3
     with TestClient(app, follow_redirects=False) as client:
-        old_page = client.get(f'/pacemakers/{old}?formula=median')
+        old_page = client.get(f'/pacemakers/{old}?formula=median&saved=true')
         assert old_page.status_code == 301
-        assert old_page.headers['location'] == '/p/current-pacer?formula=median'
+        assert old_page.headers['location'] == '/p/current-pacer?saved=true'
         short_link = client.get('/p/old-pacer')
         assert short_link.status_code == 301 and short_link.headers['location'] == '/p/current-pacer'
         assert 'Кузнецова Екатерина' in client.get('/p/current-pacer').text
@@ -219,10 +220,10 @@ def test_annual_ranking_and_outdated_events(database):
     assert registry.distances == ('10',)
     assert registry.result_count == 3
     _, alpha = registry.pacemakers
-    assert alpha.rating == 10 and alpha.performance_count == 3
+    assert alpha.results[0].rating == 10 and alpha.performance_count == 3
     assert db.load_registry(min_events=3).pacemakers == (alpha,)
     profile = db.get_pacemaker_profile(alpha.id, include_rank=True)
-    assert profile.rank == 2 and profile.rating == 10 and len(profile.results) == 3
+    assert profile.rank == 2 and profile.rating == alpha.rating and len(profile.results) == 3
 
     old, undated = sorted(db.list_events(status='outdated'), key=lambda event: event.source_event_id)
     assert [old.source_event_id, undated.source_event_id] == ['old', 'old-undated']
@@ -331,6 +332,34 @@ def test_flag_seconds_survive_database_save_and_edit(database):
     assert db.update_result_target_time(card.id, '01:12:30', '00:22:30')
     assert not db.update_result_target_time(card.id, '00:22:45', '00:22:30')
     assert db.get_result_details(card.id).result.target_time_display == '01:12:30'
+
+
+def test_ideal_finish_override_changes_ranking_and_can_be_cleared(database, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    assert save_published_result(sample(chip_time='49:55', checkpoints=()), '00:50')
+    original = db.load_registry().pacemakers[0]
+    original_card = original.results[0]
+    details_path = f'/results/{original_card.id}'
+    settings_path = details_path + '/target-time'
+    fields = {'target_time': '50:00', 'target_time_format': 'duration',
+              'previous_target_time': '00:50', 'edit_ideal': 'true'}
+    client = TestClient(app, follow_redirects=False)
+    assert client.post(settings_path, data=fields | {'ideal_finish_time': 'invalid'}).status_code == 422
+    assert client.post(settings_path, data=fields | {'ideal_finish_time': '49:55'}).status_code == 303
+    assert 'Идеальное время финиша</dt><dd>00:49:55' in client.get(details_path).text
+    edited = db.load_registry().pacemakers[0]
+    assert edited.rating > original.rating
+    assert edited.results[0].rating == original_card.rating
+    assert edited.results[0].ideal_finish_deviation == 0
+    assert client.post(settings_path, data=fields | {'ideal_finish_time': ''}).status_code == 409
+    assert db.update_result_target_time(original_card.id, '00:50', '00:50')
+    assert db.load_registry().pacemakers[0] == edited
+    clear = {'ideal_finish_time': '', 'previous_ideal_finish_time': '00:49:55'}
+    assert client.post(settings_path, data=fields | clear).status_code == 303
+    assert db.load_registry().pacemakers[0] == original
 
 
 @pytest.mark.parametrize('splits_enabled', [True, False])
@@ -500,7 +529,7 @@ def test_distance_filter_combines_with_event_history_and_recalculates_rating(dat
     assert ten.distances == ('10', '21.1', '42.2') and ten.selected_distance == '10'
     assert len(ten.pacemakers) == 2 and ten.result_count == 2
     selected = next(p for p in ten.pacemakers if p.id == first.id)
-    assert selected.rating == 10 and selected.performance_count == 2
+    assert selected.results[0].rating == 10 and selected.rating > first.rating and selected.performance_count == 2
     assert selected.mean_finish_deviation == 0
     assert all(card.distance_km == '10' for p in ten.pacemakers for card in p.results)
     half = db.load_registry(distance_km=Decimal('21.1'), min_events=2)
@@ -832,9 +861,8 @@ def test_admin_role_management_and_protected_achievement(database, monkeypatch):
         assert client.get('/admin/roles').status_code == 200
 
 
-def test_shared_scores_pagination_and_alternative_aggregate(database, monkeypatch):
+def test_shared_scores_pagination_and_profile_rating(database, monkeypatch):
     from pacemaker_registry.registry import ScoredResult
-    from statistics import median
 
     migrate.migrate()
     for index in range(31):
@@ -864,15 +892,11 @@ def test_shared_scores_pagination_and_alternative_aggregate(database, monkeypatc
         ratings = [r.rating for r in all_results if r.event_id == event.id]
         assert event.team_rating == pytest.approx(sum(ratings) / len(ratings))
 
-    def formula(results):
-        assert all(isinstance(result, ScoredResult) for result in results)
-        assert all(result.distance > 0 for result in results)
-        return median(result.rating for result in results)
-    alternate = db.load_registry(rating_formula=formula)
-    for pacer in alternate.pacemakers:
-        profile = db.get_pacemaker_profile(pacer.id, rating_formula=formula)
+    for pacer in whole.pacemakers:
+        profile = db.get_pacemaker_profile(pacer.id, include_rank=True)
         assert profile.rating == pytest.approx(pacer.rating)
         assert profile.results == pacer.results
+        assert profile.rank == whole.pacemakers.index(pacer) + 1
     calls.clear()
     empty = db.load_registry(min_events=3, page=100)
     assert empty.pacemaker_count == empty.result_count == 0
@@ -898,7 +922,7 @@ def test_formula_edits_are_scoped_and_preserve_other_settings(database):
     assert db.get_event(999999) is None
 
 
-def test_registry_formula_switch_reorders_results_and_keeps_pagination(database):
+def test_registry_ignores_legacy_formula_and_keeps_pagination(database):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app
 
@@ -914,26 +938,24 @@ def test_registry_formula_switch_reorders_results_and_keeps_pagination(database)
             chip_time='52:00', checkpoints=()), '00:50')
 
     client = TestClient(app)
-    mean = client.get('/').raise_for_status().text
-    assert mean.index('Second Runner') < mean.index('First Runner')
-    for formula in ('smoothed', 'experience', 'median', 'best-ten', 'reliability'):
-        page = client.get('/', params={'formula': formula, 'min_events': 1}).raise_for_status().text
-        assert page.index('First Runner') < page.index('Second Runner')
-        assert f'value="{formula}" selected' in page
-        assert f'formula={formula}&amp;page=2' in page
-    experience = client.get('/?formula=experience').text
-    assert 'rating-meter' not in experience
-    assert 'Место <strong>1</strong>' in experience
-    ranked = db.load_registry().pacemakers
-    first = next(pacer for pacer in ranked if pacer.full_name == 'First Runner')
-    profile = client.get(f'/pacemakers/{first.id}').raise_for_status().text
-    assert 'Место в общем рейтинге <strong>2</strong>' in profile
-    assert f'/pacemakers/{first.id}?formula=experience' in experience
-    alternate_profile = client.get(f'/pacemakers/{first.id}?formula=experience').raise_for_status().text
-    assert 'Место в общем рейтинге <strong>1</strong>' in alternate_profile
+    page = client.get('/').raise_for_status().text
+    assert page.index('First Runner') < page.index('Second Runner')
+    assert 'name="formula"' not in page
+    assert 'rating-meter' not in page
+    assert 'Место <strong>1</strong>' in page
+    assert 'page=2' in page
+    for legacy in ('median', 'unknown'):
+        old_page = client.get('/', params={'formula': legacy}).raise_for_status().text
+        assert old_page == page
+    first = db.load_registry().pacemakers[0]
+    assert first.full_name == 'First Runner'
+    profile = client.get(f'/pacemakers/{first.id}?formula=median').raise_for_status().text
+    assert 'Место в общем рейтинге <strong>1</strong>' in profile
+    assert 'formula=' not in profile
     fragment = client.get('/?formula=experience&page=2&fragment=true').raise_for_status().text
     assert 'Место <strong>26</strong>' in fragment
-    assert client.get('/?formula=unknown').status_code == 422
+    assert 'formula=' not in fragment
+
 
 
 def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(database, monkeypatch):
@@ -1026,7 +1048,7 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     assert client.post(delete_url, headers={'Origin': 'https://other.example'}, data=delete_fields).status_code == 403
     deleted = client.post(delete_url, headers=origin, data=delete_fields)
     assert deleted.status_code == 303
-    assert deleted.headers['location'].endswith('?comment_removed=true&formula=median#reviews')
+    assert deleted.headers['location'].endswith('?comment_removed=true#reviews')
     page = client.get(deleted.headers['location']).text
     assert 'Комментарий удалён. Оценка сохранена.' in page
     assert 'Соревнования ещё нет в реестре' not in page
@@ -1432,7 +1454,7 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     assert response.status_code == 200
     assert f'<option value="{city_id}" selected>Орёл</option>' in response.text
     next_url = unescape(re.search(r'href="([^"]+)" data-next-page', response.text).group(1))
-    for value in (f'city_id={city_id}', 'min_events=2', 'distance_km=10', 'formula=median'):
+    for value in (f'city_id={city_id}', 'min_events=2', 'distance_km=10'):
         assert value in next_url
     fragment = client.get(next_url + '&fragment=true')
     assert fragment.status_code == 200
