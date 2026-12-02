@@ -70,7 +70,7 @@ window.resultChartMarkers = {
           // Coincident dots remain independently selectable through their labels.
           let active = layer.querySelector('[data-active-observation]');
           if (!active) active = element('circle', {'data-active-observation': '',
-            r: compact ? 8 : 6, fill: '#123e70', stroke: '#fff', 'stroke-width': 2,
+            r: compact ? 8 : 6, fill: 'var(--chart-marker-strong)', stroke: '#fff', 'stroke-width': 2,
             'pointer-events': 'none'}, layer);
           active.setAttribute('cx', point.px);
           active.setAttribute('cy', point.py);

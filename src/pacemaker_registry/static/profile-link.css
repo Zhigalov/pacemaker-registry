@@ -1,13 +1,13 @@
 .profile-link {
   margin-block: 1.5rem;
   padding: clamp(1rem, 4vw, 1.75rem);
-  border: 1px solid #dfe7e4;
+  border: 1px solid var(--line);
   border-radius: 1rem;
   background: #fff;
 }
 .profile-link h1 { margin: 0; font-size: 1.65rem; }
 .profile-link h2 { margin: 1.5rem 0 .45rem; font-size: 1.15rem; }
-.profile-link p, .profile-link small { color: #52675e; }
+.profile-link p, .profile-link small { color: var(--muted); }
 .profile-link-search, .profile-link-candidate {
   display: flex;
   flex-wrap: wrap;
@@ -21,7 +21,7 @@
   width: 100%;
   margin-top: .3rem;
   padding: .7rem;
-  border: 1px solid #ccd9d3;
+  border: 1px solid var(--line-strong);
   border-radius: .65rem;
   font: inherit;
 }
@@ -31,15 +31,15 @@
   padding: .7rem;
   margin-bottom: .5rem;
   border-radius: .7rem;
-  background: #edf5f0;
+  background: var(--accent-soft);
 }
 .profile-link-create { display: grid; justify-items: start; gap: .7rem; }
 .profile-link-create label:first-of-type { width: 100%; }
 .profile-link-check { display: flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
-.profile-link-check input { accent-color: #176f59; }
+.profile-link-check input { accent-color: var(--accent); }
 .profile-link-check img { border-radius: 50%; }
 .profile-link-skip { display: inline-block; margin-top: 1.25rem; }
-.profile-link .profile-link-error { color: #8a342c; }
+.profile-link .profile-link-error { color: var(--danger-ink); }
 @media (max-width: 32rem) {
   .profile-link-search button { width: 100%; }
 }

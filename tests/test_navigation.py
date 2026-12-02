@@ -16,7 +16,8 @@ def test_shared_navigation_has_logo_and_one_active_section(path, active):
     assert html.count('aria-current="page"') == 1
     assert f'href="{active}" aria-current="page"' in html or (
         active == '/add' and 'href="/add" aria-label="Добавить соревнование" aria-current="page"' in html)
-    assert f'class="brand-mark" src="{asset_url("apple-touch-icon.png")}"' in html
+    for logo in ('registry-logo.svg', 'pacers-school-logo.svg'):
+        assert f'class="brand-mark" src="{asset_url(logo)}" width="36" height="36"' in html
     assert '>P</span>' not in html
     assert 'aria-label="Главное меню"' in html
     assert '>Пейсмейкеры</a>' in html

@@ -70,7 +70,7 @@ async def test_home_page_is_rendered(monkeypatch) -> None:
     assert f'href="{asset_url("favicon.png")}"' in response.text
     assert f'href="{asset_url("apple-touch-icon.png")}"' in response.text
     assert f'href="{asset_url("styles.css")}"' in response.text
-    assert f'src="{asset_url("apple-touch-icon.png")}"' in response.text
+    assert f'src="{asset_url("registry-logo.svg")}"' in response.text
     assert 'class="registry-heading"' not in response.text
     assert 'Статистика отфильтрованного списка' in response.text
     assert response.text.index('class="registry-summary"') > response.text.index('class="registry-filter"')
