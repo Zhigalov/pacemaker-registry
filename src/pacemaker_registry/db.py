@@ -317,13 +317,14 @@ def load_registry(
             parameters += (selected_city_id,)
         search = ' '.join(search.split())
         if search:
+            rules = read_name_rules(connection)
             names = connection.execute(
                 f'SELECT COALESCE(p.merged_into_id, p.id), p.last_name, p.first_name, {PACEMAKER_NAMES} FROM pacemakers p'
             )
             conditions.append('p.id = ANY(%s)')
-            parameters += ([pid for pid, source_last, source_first, last, first in names
-                            if matches_name(f'{last} {first}', search)
-                            or matches_name(f'{source_last} {source_first}', search)],)
+            parameters += (list({pid for pid, source_last, source_first, last, first in names
+                                 if matches_name(f'{source_last} {source_first}', search)
+                                 or matches_name(f'{last} {first}', search, surname=last, rules=rules)}),)
         results = _read_results(connection, conditions, parameters, events=events_by_id)
 
     pacemakers = _rank_pacemakers(results, rating_formula)

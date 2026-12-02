@@ -93,10 +93,11 @@ def test_name_rules_backfill_import_search_and_admin_exceptions(database, admin_
     assert save_published_result(sample(athlete_name='КУЗНЕЦОВА КАТРИН'), '00:50')
     assert save_published_result(sample(athlete_name='Кузнецова Екатерина'), '00:50')
     assert save_published_result(sample(athlete_name='Ivanov Sergey'), '00:50')
-    assert [p.id for p in db.load_registry(search='Катрин Кузнецова').pacemakers] == [legacy_id]
     matches = db.load_registry(search='Екатерина Кузнецова').pacemakers
     assert len(matches) == 2 and len({p.id for p in matches}) == 2
     assert all(p.full_name == 'Кузнецова Екатерина' for p in matches)
+    for query in ('Катрин Кузнецова', 'KATRIN KUZNETSOVA', 'Катрин Кузнец', 'Катрин'):
+        assert db.load_registry(search=query).pacemakers == matches
     assert [p.full_name for p in db.load_registry(search='Sergey Ivanov').pacemakers] == ['Иванов Сергей']
     with database() as connection:
         assert connection.execute(
@@ -120,6 +121,7 @@ def test_name_rules_backfill_import_search_and_admin_exceptions(database, admin_
         assert client.post(path, data=fields).status_code == 303
         assert client.post(path, data=fields).status_code == 422
         assert db.get_pacemaker_profile(legacy_id).full_name == 'Кузнецова Катрин'
+        assert [p.id for p in db.load_registry(search='Катрин Кузнец').pacemakers] == [legacy_id]
         assert save_published_result(sample(athlete_name='Кузнецова Katrin'), '00:50')
         assert len(db.load_registry(search='Кузнецова Катрин').pacemakers) == 2
         with database() as connection:
@@ -526,6 +528,9 @@ def test_name_search_all_words_order_case_yo_and_other_filters(database):
         return {p.full_name for p in db.load_registry(search=query, **filters).pacemakers}
     assert names('иван') == {'Петров Иван', 'Иванов Сергей', 'Сидоров Иван'}
     assert names('ИВАН ПЕТРОВ') == names('  Петров\t\nИван  ') == {'Петров Иван'}
+    assert names('Sergey Ivanov') == names('Иванов SERGEY') == {'Иванов Сергей'}
+    assert names('SERGEY') == {'Иванов Сергей'}
+    assert names('Ivanov') == {'Иванов Сергей'}
     assert names('Ив петр') == {'Петров Иван'}
     assert names('ПЕТР') == {'Петров Иван', 'Петров Пётр'}
     assert names('петр петров') == {'Петров Пётр'}

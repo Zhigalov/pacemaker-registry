@@ -64,6 +64,15 @@ def _russian_surname(value: str) -> bool:
     )
 
 
+def _transliterate_surname(value: str) -> str:
+    return _ROMANIZED_LETTER.sub(lambda m: _ROMANIZATION[m[0]], value.casefold())
+
+
+def _dictionary_name(first_name: str, surname_key: str, rules: dict) -> str:
+    first_key = name_key(first_name)
+    return rules.get((first_key, surname_key), rules.get((first_key, ''), first_name))
+
+
 def normalize_name(last_name: str, first_name: str, rules: dict) -> tuple[str, str]:
     last_name, first_name = name_case(last_name), name_case(first_name)
     if (name_key(last_name) in _GIVEN_NAMES or name_key(last_name) in _CYRILLIC_GIVEN_NAMES) and _russian_surname(first_name):
@@ -74,10 +83,8 @@ def normalize_name(last_name: str, first_name: str, rules: dict) -> tuple[str, s
         first_name = _GIVEN_NAMES.get(first_key, first_name)
         if first_key in _GIVEN_NAMES or first_key in _CYRILLIC_GIVEN_NAMES:
             if _LATIN.fullmatch(last_name):
-                last_name = name_case(_ROMANIZED_LETTER.sub(lambda m: _ROMANIZATION[m[0]], last_name.casefold()))
-    first_key = name_key(first_name)
-    canonical = rules.get((first_key, name_key(last_name)), rules.get((first_key, ''), first_name))
-    return last_name, canonical
+                last_name = name_case(_transliterate_surname(last_name))
+    return last_name, _dictionary_name(first_name, name_key(last_name), rules)
 
 
 def read_name_rules(connection) -> dict:
@@ -93,16 +100,28 @@ def refresh_names(connection, rules: dict) -> None:
         cursor.executemany('UPDATE pacemakers SET normalized_last_name = %s, normalized_first_name = %s WHERE id = %s', updates)
 
 
-def matches_name(full_name: str, query: str) -> bool:
+def matches_name(full_name: str, query: str, *, surname: str = '', rules: dict | None = None) -> bool:
     parts = name_key(full_name).split()
     terms = sorted(name_key(query).split(), key=len, reverse=True)
     if len(terms) > len(parts):
         return False
 
+    variants = [(term,) for term in terms]
+    if rules is not None:
+        surname_key = name_key(surname)
+        for index, term in enumerate(terms):
+            given = _GIVEN_NAMES.get(term, term)
+            canonical = name_key(_dictionary_name(given, surname_key, rules))
+            surname_variant = term
+            if _LATIN.fullmatch(term) and _russian_surname(term):
+                surname_variant = name_key(_transliterate_surname(term))
+            variants[index] = tuple(dict.fromkeys((term, canonical, surname_variant)))
+
     def match(index, available):
         if index == len(terms):
             return True
-        return any(terms[index] in part and match(index + 1, available[:i] + available[i + 1:])
+        return any(any(term in part for term in variants[index])
+                   and match(index + 1, available[:i] + available[i + 1:])
                    for i, part in enumerate(available))
 
     # Distinct components: «Пётр Петров» must not match «Иван Петров» twice by surname.
