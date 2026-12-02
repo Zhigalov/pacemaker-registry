@@ -10,7 +10,7 @@
                 <div>
                   <h2><a class="pacemaker-name-link" href="/pacemakers/{{ pacemaker.id }}">{{ pacemaker.full_name }}</a></h2>
                   <span class="pacemaker-event-count" title="Количество выступлений за всю историю, включая разные дистанции одного соревнования">Выступлений: {{ pacemaker.performance_count }}</span>
-                  <span class="pacemaker-rank">Место <strong>{{ rank_offset + loop.index }}</strong></span>
+                  {% if pacemaker.rank is not none %}<span class="pacemaker-rank">Место <strong>{{ pacemaker.rank }}</strong></span>{% endif %}
                 </div>
               </header>
 

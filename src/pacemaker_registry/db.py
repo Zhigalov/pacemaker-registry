@@ -196,8 +196,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
             )
         recent_results = [result for result in results if not result.event.is_outdated]
         if include_rank and recent_results:
-            ranked = _rank_pacemakers(_read_results(connection, (_recent_event('e'),)))
-            rank = next(position for position, pacer in enumerate(ranked, 1) if pacer.id == pacemaker_id)
+            rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
     return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=tuple(row['achievements']),
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
@@ -256,9 +255,9 @@ def save_pacemaker_profile(pacemaker_id: int, version: int, about: str,
 REGISTRY_PAGE_SIZE = 25
 
 
-def _rank_pacemakers(results):
+def _load_ranked_pacemakers(connection, *, events=None) -> tuple[RegistryPacemaker, ...]:
     grouped = defaultdict(list)
-    for result in results:
+    for result in _read_results(connection, (_recent_event('e'),), events=events):
         grouped[result.pacemaker_id].append(result)
     pacemakers = []
     for pid, performances in grouped.items():
@@ -268,7 +267,7 @@ def _rank_pacemakers(results):
             pacemaker_rating(performances), tuple(performances),
             first.total_result_count, first.avatar_key,
         ))
-    return _sort_pacemakers(pacemakers)
+    return tuple(replace(pacer, rank=rank) for rank, pacer in enumerate(_sort_pacemakers(pacemakers), 1))
 
 
 def load_registry(
@@ -298,40 +297,44 @@ def load_registry(
         )
         events = tuple(_event_from_row(row) for row in event_rows)
         events_by_id = {event.id: event for event in events}
-        selected_event_id = (
-            event_id if event_id in {event.id for event in events} else None
-        )
-
-        distances = tuple(format(row[0].normalize(), 'f') for row in connection.execute(
-            f"""SELECT DISTINCT rr.distance_km FROM race_results rr JOIN events e ON e.id = rr.event_id
-               WHERE e.status = 'available' AND {_recent_event('e')} ORDER BY rr.distance_km""").fetchall())
+        selected_event_id = event_id if event_id in events_by_id else None
         selected_distance = format(distance_km.normalize(), 'f') if distance_km else None
         cities = _city_options(connection)
         selected_city_id = city_id if any(cid == city_id for cid, _ in cities) else None
 
-        conditions, parameters = [_recent_event('e'), "history.total_result_count >= %s"], (min_events,)
-        if selected_event_id is not None:
-            conditions.append("e.id = %s")
-            parameters += (selected_event_id,)
-        if distance_km:
-            conditions.append('rr.distance_km = %s')
-            parameters += (distance_km,)
+        matching_pacers = None
         if selected_city_id is not None:
-            conditions.append('p.city_id = %s')
-            parameters += (selected_city_id,)
+            matching_pacers = {pid for pid, in connection.execute(
+                'SELECT id FROM pacemakers WHERE city_id = %s', (selected_city_id,),
+            )}
         search = ' '.join(search.split())
         if search:
             rules = read_name_rules(connection)
             names = connection.execute(
                 f'SELECT COALESCE(p.merged_into_id, p.id), p.last_name, p.first_name, {PACEMAKER_NAMES} FROM pacemakers p'
             )
-            conditions.append('p.id = ANY(%s)')
-            parameters += (list({pid for pid, source_last, source_first, last, first in names
-                                 if matches_name(f'{source_last} {source_first}', search)
-                                 or matches_name(f'{last} {first}', search, surname=last, rules=rules)}),)
-        results = _read_results(connection, conditions, parameters, events=events_by_id)
+            name_matches = {pid for pid, source_last, source_first, last, first in names
+                            if matches_name(f'{source_last} {source_first}', search)
+                            or matches_name(f'{last} {first}', search, surname=last, rules=rules)}
+            matching_pacers = name_matches if matching_pacers is None else matching_pacers & name_matches
+        ranked = _load_ranked_pacemakers(connection, events=events_by_id)
 
-    pacemakers = _rank_pacemakers(results)
+    distances = tuple(format(distance.normalize(), 'f') for distance in sorted({
+        result.distance for pacer in ranked for result in pacer.results
+    }))
+    pacemakers = []
+    matching_event_ids = set()
+    result_count = 0
+    for pacer in ranked:
+        if pacer.performance_count < min_events or (matching_pacers is not None and pacer.id not in matching_pacers):
+            continue
+        performances = tuple(result for result in pacer.results
+                             if (selected_event_id is None or result.event.id == selected_event_id)
+                             and (not distance_km or result.distance == distance_km))
+        if performances:
+            pacemakers.append(replace(pacer, results=performances))
+            matching_event_ids.update(result.event.id for result in performances)
+            result_count += len(performances)
     count = len(pacemakers)
     page_count = max(1, (count + page_size - 1) // page_size)
     if page is not None:
@@ -340,7 +343,7 @@ def load_registry(
     return Registry(
         pacemakers=tuple(replace(pacer, results=tuple(result.card() for result in pacer.results))
                          for pacer in pacemakers),
-        event_count=len({result.event.id for result in results}), result_count=len(results),
+        event_count=len(matching_event_ids), result_count=result_count,
         events=events, selected_event_id=selected_event_id, min_events=min_events,
         distances=distances, selected_distance=selected_distance, search=search,
         pacemaker_count=count, page=page or 1, page_count=page_count,

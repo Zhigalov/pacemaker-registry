@@ -20,7 +20,7 @@ from pacemaker_registry import auth
 from pacemaker_registry.errors import install_error_handlers
 from pacemaker_registry.filters import Filters, RegistryFilters
 from pacemaker_registry.db import (
-    Registry, REGISTRY_PAGE_SIZE,
+    Registry,
     list_events,
     get_event,
     save_event_rating,
@@ -142,7 +142,6 @@ def home(
         request=request, name="registry_fragment.html" if fragment else "index.html",
         context={"registry": registry, "registry_error": registry_error,
                  "visible_pacemakers": registry.pacemakers, "filters": filters,
-                 "rank_offset": (page - 1) * REGISTRY_PAGE_SIZE,
                  "all_events_url": replace(filters, event_id=0).url(),
                  "page": page, "page_count": page_count,
                  "previous_page_url": filters.url(page=page - 1),

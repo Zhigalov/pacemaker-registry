@@ -32,6 +32,7 @@ async def test_home_page_is_rendered(monkeypatch) -> None:
                 full_name="Жигалов Сергей",
                 initials="ЖС",
                 rating=9.533,
+                rank=1,
                 results=(
                     RegistryCard(
                         id=1,
@@ -473,7 +474,7 @@ async def test_distance_selection_switching_combination_and_validation(monkeypat
         r = await client.get('/?event_id=2&distance_km=21.100&min_events=3&include_splits=false')
         assert r.status_code == 200
         assert 'value="21.1" selected>21,1 км' in r.text
-        assert 'В рейтинге учитываются выступления за последний год на дистанции 21,1 км' in r.text
+        assert 'Место в общем рейтинге рассчитано по выступлениям за последний год.' in r.text
         assert 'min_events=3&amp;distance_km=21.1' in r.text
         assert 'Нет пейсеров по выбранным условиям' in r.text
         await client.get('/?distance_km=10')
@@ -539,7 +540,8 @@ async def test_large_registry_is_paginated_and_keeps_filters(monkeypatch):
 
     card = RegistryCard(1, 1, 'Большое соревнование', '10', '00:50', '00:49:59', 10, 10, 10)
     pacemakers = tuple(
-        RegistryPacemaker(i, f'Пейсмейкер {i}', 'ПП', 10, tuple(replace(card, id=i * 10 + n) for n in range(5)))
+        RegistryPacemaker(i, f'Пейсмейкер {i}', 'ПП', 10,
+                          tuple(replace(card, id=i * 10 + n) for n in range(5)), rank=i + 10)
         for i in range(501)
     )
     registry = Registry(pacemakers, 1, 2505, selected_event_id=1)
@@ -570,6 +572,7 @@ async def test_large_registry_is_paginated_and_keeps_filters(monkeypatch):
         assert 'data-next-url=' in fragment.text
         assert fragment.text.count('class="pacemaker-row"') == 25
         assert 'Пейсмейкер 25</a>' in fragment.text
+        assert 'Место <strong>35</strong>' in fragment.text
         assert len(fragment.content) < len(second.content)
         last = await client.get('/?page=999')
         assert last.text.count('class="pacemaker-row"') == 1

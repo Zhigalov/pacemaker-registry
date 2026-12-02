@@ -515,7 +515,7 @@ def test_concurrent_login_claim_only_one_profile_and_one_city(database):
         assert connection.execute("SELECT count(*) FROM running_clubs WHERE normalized_name='новый клуб'").fetchone()[0] == 1
 
 
-def test_distance_filter_combines_with_event_history_and_recalculates_rating(database):
+def test_distance_filter_combines_with_event_history_and_keeps_global_rating(database):
     from decimal import Decimal
     migrate.migrate()
     assert save_published_result(sample(athlete_name='First Pacer', distance_km='10', chip_time='00:50:00'), '00:50')
@@ -529,11 +529,15 @@ def test_distance_filter_combines_with_event_history_and_recalculates_rating(dat
     assert ten.distances == ('10', '21.1', '42.2') and ten.selected_distance == '10'
     assert len(ten.pacemakers) == 2 and ten.result_count == 2
     selected = next(p for p in ten.pacemakers if p.id == first.id)
-    assert selected.results[0].rating == 10 and selected.rating > first.rating and selected.performance_count == 2
+    expected_order = [p.id for p in all_results.pacemakers if any(card.distance_km == '10' for card in p.results)]
+    assert [p.id for p in ten.pacemakers] == expected_order
+    assert selected.results[0].rating == 10 and selected.performance_count == 2
+    assert selected.rating == first.rating and selected.rank == first.rank
     assert selected.mean_finish_deviation == 0
     assert all(card.distance_km == '10' for p in ten.pacemakers for card in p.results)
     half = db.load_registry(distance_km=Decimal('21.1'), min_events=2)
     assert [p.id for p in half.pacemakers] == [first.id]
+    assert half.pacemakers[0].rank == first.rank > 1
     half_event = half.pacemakers[0].results[0].event_id
     combined = db.load_registry(half_event, distance_km=Decimal('21.100'), min_events=2)
     assert combined.result_count == 1 and combined.selected_event_id == half_event
@@ -896,7 +900,7 @@ def test_shared_scores_pagination_and_profile_rating(database, monkeypatch):
         profile = db.get_pacemaker_profile(pacer.id, include_rank=True)
         assert profile.rating == pytest.approx(pacer.rating)
         assert profile.results == pacer.results
-        assert profile.rank == whole.pacemakers.index(pacer) + 1
+        assert profile.rank == pacer.rank == whole.pacemakers.index(pacer) + 1
     calls.clear()
     empty = db.load_registry(min_events=3, page=100)
     assert empty.pacemaker_count == empty.result_count == 0
@@ -1428,6 +1432,8 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
         ('Петров Фёдор', 'local', '10'), ('Иванов Глеб', 'local', '21.1'),
     ):
         assert save_published_result(sample(athlete_name=name, source_event_id=event, distance_km=distance), '00:50')
+    for _ in range(2):
+        assert save_published_result(sample(athlete_name='Иванов Глеб', source_event_id='local', distance_km='21.1'), '00:50')
     with database() as connection:
         city_id, = connection.execute("SELECT id FROM cities WHERE name = 'Орёл'").fetchone()
         connection.execute("UPDATE pacemakers SET city_id = %s WHERE first_name IN ('Андрей', 'Борис', 'Глеб')",
@@ -1441,18 +1447,21 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     filters = dict(city_id=city_id, distance_km=Decimal('10'), min_events=2, search='Иванов')
     selection = db.load_registry(local_event.id, **filters)
     assert {p.full_name for p in selection.pacemakers} == {'Иванов Андрей', 'Иванов Борис'}
+    global_ranks = {pacer.id: pacer.rank for pacer in unfiltered.pacemakers}
+    filtered_ranks = [pacer.rank for pacer in selection.pacemakers]
+    assert filtered_ranks == [global_ranks[pacer.id] for pacer in selection.pacemakers] == [2, 3]
     assert selection.selected_city_id == city_id and selection.result_count == 2
     assert db.load_registry(city_id=2**63 - 1).pacemaker_count == 5
     empty_city = next(i for i, name in unfiltered.cities if name == 'Казань')
     assert db.load_registry(city_id=empty_city).pacemakers == ()
 
     monkeypatch.setattr(main, 'load_registry', partial(db.load_registry, page_size=1))
-    monkeypatch.setattr(main, 'REGISTRY_PAGE_SIZE', 1)
     client = TestClient(main.app)
     response = client.get('/', params={'city_id': city_id, 'q': 'Иванов', 'event_id': local_event.id,
                                        'formula': 'median', 'distance_km': '10', 'min_events': 2})
     assert response.status_code == 200
     assert f'<option value="{city_id}" selected>Орёл</option>' in response.text
+    assert 'Место <strong>2</strong>' in response.text
     next_url = unescape(re.search(r'href="([^"]+)" data-next-page', response.text).group(1))
     for value in (f'city_id={city_id}', 'min_events=2', 'distance_km=10'):
         assert value in next_url
@@ -1460,3 +1469,4 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     assert fragment.status_code == 200
     assert 'Иванов' in fragment.text and 'Виктор' not in fragment.text and 'Глеб' not in fragment.text
     assert f'city_id={city_id}' in fragment.text
+    assert 'Место <strong>3</strong>' in fragment.text
