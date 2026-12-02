@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from psycopg import Error as PsycopgError
 
 from pacemaker_registry import auth
+from pacemaker_registry.errors import install_error_handlers
 from pacemaker_registry.filters import Filters, RegistryFilters
 from pacemaker_registry.db import (
     Registry, REGISTRY_PAGE_SIZE,
@@ -94,6 +95,7 @@ templates.env.globals["default_filters"] = RegistryFilters()
 templates.env.filters["rating_color"] = rating_color_style
 templates.env.filters["avatar_url"] = avatar_url
 templates.env.filters["flag_time"] = format_target_time
+install_error_handlers(app, templates)
 
 from pacemaker_registry.admin import create_admin_router
 from pacemaker_registry import support

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — Реестр пейсмейкеров{% endblock %}
+{% block analytics %}{% endblock %}
+{% block content %}
+<section class="event-editor error-page" aria-labelledby="error-title">
+  <p class="eyebrow">Ошибка {{ status_code }}</p>
+  <h1 id="error-title">{{ title }}</h1>
+  <p>{{ explanation }}</p>
+  {% if server_error %}
+  <p>Если ошибка повторится, сделайте скриншот этой страницы и приложите его к обращению. Скриншот также можно отправить Сергею в Telegram.</p>
+  {% endif %}
+  <div class="error-page-actions">
+    {% if import_error %}
+    <a class="button button--primary" href="/add">Вернуться к добавлению результата</a>
+    {% endif %}
+    <a class="button{% if not import_error %} button--primary{% endif %}" href="/support">Открыть форму обратной связи</a>
+    <a class="quiet-link" href="/">На главную</a>
+  </div>
+  {% if server_error %}<a class="quiet-link" href="https://t.me/sergey_zhigalov">Написать Сергею в Telegram</a>{% endif %}
+</section>
+{% endblock %}
