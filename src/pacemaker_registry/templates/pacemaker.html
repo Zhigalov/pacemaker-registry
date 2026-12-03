@@ -40,7 +40,7 @@
   {% if profile.donation_url or can_edit_profile %}
   <div class="profile-actions">
     {% if profile.donation_url %}
-    <a class="button button--primary profile-support" href="{{ profile.donation_url }}" target="_blank" rel="noopener noreferrer" aria-label="Поддержать через CloudTips (откроется в новой вкладке)">Поддержать <span aria-hidden="true">↗</span></a>
+    <a class="button button--primary profile-support" href="{{ profile.donation_url }}" target="_blank" rel="noopener noreferrer" aria-label="Оставить чаевые через CloudTips (откроется в новой вкладке)">Оставить чаевые <span aria-hidden="true">↗</span></a>
     {% endif %}
     {% if can_edit_profile %}<a class="button profile-edit-link" href="/pacemakers/{{ profile.id }}/edit">Редактировать</a>{% endif %}
   </div>

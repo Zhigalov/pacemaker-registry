@@ -393,7 +393,9 @@ async def test_donation_link_profile_lifecycle(monkeypatch):
         saved = await client.post(edit, data={'profile_version': '0', 'donation_url': url + '/?amount=150'})
         assert saved.status_code == 303
         assert f'name="donation_url" maxlength="500" value="{url}"' in (await client.get(edit)).text
-        assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in (await client.get(public)).text
+        public_page = (await client.get(public)).text
+        assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in public_page
+        assert '>Оставить чаевые <span aria-hidden="true">↗</span>' in public_page
         assert (await client.post(edit, data={'profile_version': '1'})).status_code == 303
         assert current.donation_url == url
         assert (await client.post(edit, data={'profile_version': '2', 'donation_url': ''})).status_code == 303
