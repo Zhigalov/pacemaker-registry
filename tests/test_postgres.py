@@ -843,6 +843,39 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
 
 
+@pytest.mark.parametrize(("pace", "default_enabled"), [(None, False), ("05:06", False), ("05:00", True)])
+def test_draft_splits_default_and_explicit_choice(database, admin_session, monkeypatch, pace, default_enabled):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    with database() as connection:
+        uid, = connection.execute(
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('1', true) RETURNING id"
+        ).fetchone()
+    account = auth.SignedInAccount(uid, "admin", None, is_admin=True)
+    monkeypatch.setattr(auth, "request_account", lambda _: account)
+    checkpoints = () if pace is None else (Checkpoint("10", "10", "50:00", pace),)
+    event = db.save_race_result(sample(checkpoints=checkpoints), "00:50", account).event
+    path = f"/events/{event.id}/draft"
+    client = TestClient(app, follow_redirects=False)
+
+    def checked():
+        response = client.get(path)
+        assert response.status_code == 200
+        return " checked" in re.search(r"<input\b[^>]*\bdata-splits-toggle\b[^>]*>", response.text)[0]
+
+    assert checked() == default_enabled
+    manual = not default_enabled
+    data = {"action": "save", "target_time_type": "round", "splits_enabled": str(manual).lower(),
+            **asdict(EventRatingConfig()), **asdict(PaceRatingConfig())}
+    assert client.post(path, data=data).status_code == 303
+    assert checked() == manual
+    assert db.get_event(event.id).splits_enabled == manual
+    assert client.post(path, data=dict(data, action="publish")).status_code == 303
+    assert db.get_event(event.id).splits_enabled == manual
+
+
 def test_admin_role_management_and_protected_achievement(database, monkeypatch):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app

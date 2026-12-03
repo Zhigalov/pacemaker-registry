@@ -5,6 +5,7 @@ from hashlib import sha256
 from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal
+from math import isclose
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -176,6 +177,15 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
     try:
         team_results = get_event_results(event) if (not event.is_public or event.is_outdated) and not draft_settings else ()
         moderation = get_latest_moderation(event.id) if not event.is_public else None
+        if splits_enabled is None:
+            splits_enabled = event.splits_enabled
+            # Enabling splits explicitly saves the pace formula, disabling sets the flag to false.
+            if draft_settings and splits_enabled and event.pace_rating_config is None:
+                splits_enabled = any(
+                    result.score.splits_rating is not None
+                    and isclose(result.score.splits_rating, 10.0, rel_tol=0.0, abs_tol=1e-9)
+                    for result in get_event_results(event)
+                )
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результаты соревнования.") from error
     pending = moderation and not (moderation["decided_at"] or moderation["withdrawn_at"])
@@ -197,7 +207,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             "defaults": asdict(default_event_rating(event.target_time_type)),
             "pace_values": pace_values if pace_values is not None else asdict(event.pace_formula),
             "pace_defaults": asdict(PaceRatingConfig()),
-            "splits_enabled": event.splits_enabled if splits_enabled is None else splits_enabled,
+            "splits_enabled": splits_enabled,
             "error": error, "saved": saved, "notice": notice, "result": result, "result_url": result_url,
             "target_time_type": target_time_type or event.target_time_type,
             "draft_settings": draft_settings,
