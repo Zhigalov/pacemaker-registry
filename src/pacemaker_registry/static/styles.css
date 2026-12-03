@@ -701,13 +701,8 @@ tbody tr:hover { background: var(--surface-subtle); }
 .registry-summary-links { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
 .registry-summary-links .quiet-link { font-size: .78rem; }
 
-.registry-toolbar {
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: #fff;
-}
+.registry-toolbar > summary { gap: .5rem; }
+.registry-toolbar-content { padding: 1rem; border-top: 1px solid var(--line); }
 
 .registry-filter {
   display: grid;
@@ -855,7 +850,8 @@ tbody tr:hover { background: var(--surface-subtle); }
   .registry-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 40rem) {
-  .registry-toolbar { padding: .75rem; }
+  .registry-toolbar > summary,
+  .registry-toolbar-content { padding: .75rem; }
   .registry-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   .registry-filter-field:is(.registry-filter-field--event, .registry-filter-field--city) { grid-column: 1 / -1; }
   .registry-filter select { font-size: 1rem; }
@@ -1243,7 +1239,7 @@ tbody tr:hover { background: var(--surface-subtle); }
     padding-right: 1rem;
   }
 
-  .rating-methodology-hint { display: none; }
+  .rating-methodology:not(.registry-toolbar) .rating-methodology-hint { display: none; }
 
   .rating-composition-heading,
   .rating-composition-flow {

@@ -73,6 +73,10 @@ async def test_home_page_is_rendered(monkeypatch) -> None:
     assert f'src="{asset_url("registry-logo.svg")}"' in response.text
     assert 'class="registry-heading"' not in response.text
     assert 'Статистика отфильтрованного списка' in response.text
+    toolbar = response.text.split('<details class="rating-methodology registry-toolbar">', 1)[1].split('</details>', 1)[0]
+    assert '<span>Поиск и фильтры</span>' in toolbar
+    assert 'Фильтры применены' not in toolbar
+    assert 'class="registry-filter"' in toolbar
     assert response.text.index('class="registry-summary"') > response.text.index('class="registry-filter"')
     assert 'Результаты забегов' not in response.text
     assert 'class="visually-hidden">Пейсмейкеры</h1>' in response.text
@@ -504,6 +508,7 @@ async def test_name_search_url_clear_and_empty_state_preserve_other_filters(monk
         response = await client.get('/', params={'q': '  Иван   ПЕТРОВ ', 'event_id': 2,
             'distance_km': '10', 'min_events': 3, 'include_splits': 'false'})
         assert response.status_code == 200 and 'Никого не нашли' in response.text
+        assert '<span class="rating-methodology-hint">Фильтры применены</span>' in response.text
         assert 'value="Иван ПЕТРОВ"' in response.text
         clear = html.unescape(re.search(r'class="registry-search-clear" href="([^"]+)"', response.text).group(1))
         assert parse_qs(urlsplit(clear).query) == {'event_id': ['2'], 'distance_km': ['10'],

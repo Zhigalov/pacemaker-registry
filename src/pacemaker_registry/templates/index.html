@@ -13,47 +13,55 @@
 <h1 id="page-title" class="visually-hidden">Пейсмейкеры</h1>
 
 {% if registry.events or registry.search %}
-  <section class="registry-toolbar" aria-label="Фильтр реестра">
-    <form class="registry-filter" method="get" action="/">
-      <div class="registry-filter-field registry-filter-field--search">
-        <label for="name-search">Пейсмейкер</label>
-        <div class="registry-search-control">
-          <input id="name-search" type="search" name="q" value="{{ registry.search }}" maxlength="160" placeholder="Фамилия или имя" autocomplete="off" data-registry-search>
-          {% if registry.search %}<a class="registry-search-clear" href="{{ clear_search_url }}" aria-label="Очистить поиск">×</a>{% endif %}
-          <button class="button button--primary" type="submit">Найти</button>
+  <details class="rating-methodology registry-toolbar">
+    <summary>
+      <span>Поиск и фильтры</span>
+      {% if registry.search or registry.selected_event_id or registry.selected_city_id or registry.selected_distance or registry.min_events > 1 %}
+        <span class="rating-methodology-hint">Фильтры применены</span>
+      {% endif %}
+    </summary>
+    <div class="registry-toolbar-content">
+      <form class="registry-filter" method="get" action="/">
+        <div class="registry-filter-field registry-filter-field--search">
+          <label for="name-search">Пейсмейкер</label>
+          <div class="registry-search-control">
+            <input id="name-search" type="search" name="q" value="{{ registry.search }}" maxlength="160" placeholder="Фамилия или имя" autocomplete="off" data-registry-search>
+            {% if registry.search %}<a class="registry-search-clear" href="{{ clear_search_url }}" aria-label="Очистить поиск">×</a>{% endif %}
+            <button class="button button--primary" type="submit">Найти</button>
+          </div>
         </div>
-      </div>
-      {% call suggest_filter('event', 'Соревнование', 'Все соревнования', 'Сбросить соревнование', 'Соревнования не найдены', registry.selected_event_id) %}
-        {% for event in registry.events %}
-          <option value="{{ event.id }}"{% if event.id == registry.selected_event_id %} selected{% endif %}>{{ event.name }}</option>
-        {% endfor %}
-      {% endcall %}
-      {% call suggest_filter('city', 'Город', 'Все города', 'Сбросить город', 'Города не найдены', registry.selected_city_id) %}
-        {% for id, name in registry.cities %}
-          <option value="{{ id }}"{% if id == registry.selected_city_id %} selected{% endif %}>{{ name }}</option>
-        {% endfor %}
-      {% endcall %}
-      <div class="registry-filter-field registry-filter-field--distance">
-        <label for="distance-filter">Дистанция</label>
-        <span class="registry-filter-select">
-          <select id="distance-filter" name="distance_km" data-registry-filter>
-            <option value="0" {% if registry.selected_distance is none %}selected{% endif %}>Все</option>
-            {% for distance in registry.distances %}<option value="{{ distance }}" {% if distance == registry.selected_distance %}selected{% endif %}>{{ distance|replace('.', ',') }} км</option>{% endfor %}
-            {% if registry.selected_distance and registry.selected_distance not in registry.distances %}<option value="{{ registry.selected_distance }}" selected>{{ registry.selected_distance|replace('.', ',') }} км — нет результатов</option>{% endif %}
-          </select>
-        </span>
-      </div>
-      <div class="registry-filter-field registry-filter-field--count">
-        <div class="filter-label-hint">
-          <label for="min-events-filter" tabindex="0" aria-describedby="min-events-hint">Минимум выступлений</label>
-          <span id="min-events-hint" class="filter-hint" role="tooltip">За всю историю пейсера</span>
+        {% call suggest_filter('event', 'Соревнование', 'Все соревнования', 'Сбросить соревнование', 'Соревнования не найдены', registry.selected_event_id) %}
+          {% for event in registry.events %}
+            <option value="{{ event.id }}"{% if event.id == registry.selected_event_id %} selected{% endif %}>{{ event.name }}</option>
+          {% endfor %}
+        {% endcall %}
+        {% call suggest_filter('city', 'Город', 'Все города', 'Сбросить город', 'Города не найдены', registry.selected_city_id) %}
+          {% for id, name in registry.cities %}
+            <option value="{{ id }}"{% if id == registry.selected_city_id %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        {% endcall %}
+        <div class="registry-filter-field registry-filter-field--distance">
+          <label for="distance-filter">Дистанция</label>
+          <span class="registry-filter-select">
+            <select id="distance-filter" name="distance_km" data-registry-filter>
+              <option value="0" {% if registry.selected_distance is none %}selected{% endif %}>Все</option>
+              {% for distance in registry.distances %}<option value="{{ distance }}" {% if distance == registry.selected_distance %}selected{% endif %}>{{ distance|replace('.', ',') }} км</option>{% endfor %}
+              {% if registry.selected_distance and registry.selected_distance not in registry.distances %}<option value="{{ registry.selected_distance }}" selected>{{ registry.selected_distance|replace('.', ',') }} км — нет результатов</option>{% endif %}
+            </select>
+          </span>
         </div>
-        <input id="min-events-filter" name="min_events" type="number" min="1" max="10000" step="1" value="{{ registry.min_events }}" data-registry-filter aria-describedby="min-events-hint">
-      </div>
-      <noscript><button class="button registry-filter-submit" type="submit">Показать</button></noscript>
-    </form>
-    <p class="registry-rating-note">Место в общем рейтинге рассчитано по выступлениям за последний год. <a class="quiet-link" href="/about#rating-formulas">Как считается рейтинг</a></p>
-  </section>
+        <div class="registry-filter-field registry-filter-field--count">
+          <div class="filter-label-hint">
+            <label for="min-events-filter" tabindex="0" aria-describedby="min-events-hint">Минимум выступлений</label>
+            <span id="min-events-hint" class="filter-hint" role="tooltip">За всю историю пейсера</span>
+          </div>
+          <input id="min-events-filter" name="min_events" type="number" min="1" max="10000" step="1" value="{{ registry.min_events }}" data-registry-filter aria-describedby="min-events-hint">
+        </div>
+        <noscript><button class="button registry-filter-submit" type="submit">Показать</button></noscript>
+      </form>
+      <p class="registry-rating-note">Место в общем рейтинге рассчитано по выступлениям за последний год. <a class="quiet-link" href="/about#rating-formulas">Как считается рейтинг</a></p>
+    </div>
+  </details>
 {% endif %}
 
 {% if not registry_error and (registry.events or registry.pacemakers) %}
