@@ -15,8 +15,7 @@ def test_color_scale_is_continuous_including_seven_and_nine():
     assert all(0 <= b - a <= 0.76 for a, b in zip(values, values[1:]))
     assert hue(6) < 15  # red
     assert 40 <= hue(7) <= hue(8) <= 60  # amber/yellow
-    assert 120 <= hue(9) <= 165  # green
-    assert 175 <= hue(10) <= 190  # teal
+    assert 120 <= hue(9) <= hue(10) <= 145  # green
 
 
 @pytest.mark.parametrize("score,expected", [(-1, 0), (11, 10), (float('nan'), 0)])

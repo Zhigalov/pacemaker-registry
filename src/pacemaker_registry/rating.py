@@ -56,9 +56,9 @@ def calculate_split_rating(deviation_seconds_per_km: float, config: PaceRatingCo
 
 
 def rating_color_style(rating: float) -> str:
-    """Continuous red → amber/yellow → teal UI scale, independent of scoring."""
+    """Continuous red → amber/yellow → green UI scale, independent of scoring."""
     value = max(0, min(10, rating)) if isfinite(rating) else 0
-    stops = ((0, 4), (6, 10), (7, 42), (8, 50), (9, 125), (10, 186))
+    stops = ((0, 4), (6, 10), (7, 42), (8, 50), (9, 125), (10, 142))
     hue = stops[-1][1]
     for (start, low), (end, high) in zip(stops, stops[1:]):
         if value <= end:

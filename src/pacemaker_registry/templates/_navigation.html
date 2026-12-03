@@ -1,8 +1,8 @@
 <header class="site-header">
   <a class="brand" href="/" aria-label="Реестр пейсмейкеров и Первая школа пейсмейкеров — главная">
     <span class="brand-marks">
-      <img class="brand-mark" src="{{ asset_url('registry-logo.svg') }}" width="36" height="36" alt="">
-      <img class="brand-mark" src="{{ asset_url('pacers-school-logo.svg') }}" width="36" height="36" alt="" title="Первая школа пейсмейкеров">
+      <img class="brand-mark" src="{{ asset_url('registry-logo.svg') }}" width="46" height="46" alt="">
+      <img class="brand-mark" src="{{ asset_url('pacers-school-logo.svg') }}" width="46" height="46" alt="" title="Первая школа пейсмейкеров">
     </span>
     <span class="brand-name">Реестр пейсмейкеров</span>
   </a>
@@ -13,7 +13,7 @@
   </nav>
   <div class="site-actions">
     <a class="site-support-link" href="/support" aria-label="Поддержка" title="Поддержка"{% if request.url.path == '/support' %} aria-current="page"{% endif %}><span aria-hidden="true">?</span></a>
-    <a class="button button--primary site-add" href="/add" aria-label="Добавить соревнование"{% if request.url.path in ['/add', '/results'] %} aria-current="page"{% endif %}><span aria-hidden="true">＋</span> Добавить<span class="site-add-long"> соревнование</span></a>
+    <a class="button button--primary site-add" href="/add" aria-label="Добавить соревнование"{% if request.url.path in ['/add', '/results'] %} aria-current="page"{% endif %}><span aria-hidden="true">＋</span><span class="site-add-label">Добавить<span class="site-add-long"> соревнование</span></span></a>
     {% if yandex_login_enabled %}
       {% if signed_in_account %}
       {% macro portrait(account) %}

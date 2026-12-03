@@ -20,7 +20,7 @@
         <div class="registry-search-control">
           <input id="name-search" type="search" name="q" value="{{ registry.search }}" maxlength="160" placeholder="Фамилия или имя" autocomplete="off" data-registry-search>
           {% if registry.search %}<a class="registry-search-clear" href="{{ clear_search_url }}" aria-label="Очистить поиск">×</a>{% endif %}
-          <button class="button registry-filter-submit" type="submit">Найти</button>
+          <button class="button button--primary" type="submit">Найти</button>
         </div>
       </div>
       {% call suggest_filter('event', 'Соревнование', 'Все соревнования', 'Сбросить соревнование', 'Соревнования не найдены', registry.selected_event_id) %}

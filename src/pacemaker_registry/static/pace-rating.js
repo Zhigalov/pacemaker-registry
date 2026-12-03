@@ -62,7 +62,7 @@ document.querySelectorAll('[data-pace-rating], [data-pace-widget]').forEach(form
     if (rescale) extent = Math.max(60, config.bad + 2 * config.decay,
       ...observations.map(point => Math.abs(point.deviation) * 1.1));
     const [zones, grid, curves, handles] = window.ratingChart.grid(chart);
-    [[0, config.tolerance, 'var(--accent-soft)'], [config.tolerance, config.bad, 'var(--warning-soft)'], [config.bad, extent, 'var(--danger-soft)']].forEach(([from, to, fill]) => {
+    [[0, config.tolerance, 'var(--score-green-soft)'], [config.tolerance, config.bad, 'var(--warning-soft)'], [config.bad, extent, 'var(--danger-soft)']].forEach(([from, to, fill]) => {
       element('rect', {x: x(from), y: 26, width: x(to) - x(from), height: 232, fill}, zones);
     });
     const step = Math.max(5, Math.ceil(extent / (chart.clientWidth < 600 ? 4 : 8) / 5) * 5);
@@ -73,7 +73,7 @@ document.querySelectorAll('[data-pace-rating], [data-pace-widget]').forEach(form
       d: points.map(([t, value], i) => `${i ? 'L' : 'M'}${x(t)},${y(value)}`).join(' '),
       fill: 'none', stroke: color, 'stroke-width': 3,
     }, curves);
-    line([[0, 10], [config.tolerance, 10]], 'var(--accent)');
+    line([[0, 10], [config.tolerance, 10]], 'var(--score-green)');
     line([[config.tolerance, 10], [config.checkpoint, config.checkpoint_score], [config.bad, config.bad_score]], 'var(--warning)');
     const points = [[config.bad, config.bad_score]];
     for (let px = x(config.bad) + 2; px < 752; px += 2) {
@@ -84,7 +84,7 @@ document.querySelectorAll('[data-pace-rating], [data-pace-widget]').forEach(form
     if (!chart.querySelector('[data-hover]').hasAttribute('hidden')) inspect(inspected);
     if (observations.length) window.resultChartMarkers.render(chart, observations, x, y, readout, true);
     if (!editable) return;
-    [['tolerance', 10, 'var(--accent)'], ['checkpoint', config.checkpoint_score, 'var(--warning)'], ['bad', config.bad_score, 'var(--danger)']].forEach(([key, value, fill]) => {
+    [['tolerance', 10, 'var(--score-green)'], ['checkpoint', config.checkpoint_score, 'var(--warning)'], ['bad', config.bad_score, 'var(--danger)']].forEach(([key, value, fill]) => {
       const handle = element('circle', {cx: x(config[key]), cy: y(value), r: 8, fill, class: 'event-handle', 'data-pace-handle': key}, handles);
       element('title', {}, handle, `${format(config[key])} с/км: ${format(value)} баллов`);
     });
