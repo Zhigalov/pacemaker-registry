@@ -171,7 +171,7 @@ def _redirect(location: str) -> RedirectResponse:
 
 
 @router.get("/yandex")
-def login(review_for: int | None = None) -> RedirectResponse:
+def login(review_for: int | None = None, link_for: int | None = None) -> RedirectResponse:
     settings = oauth_settings()
     if settings is None:
         raise HTTPException(404)
@@ -190,7 +190,9 @@ def login(review_for: int | None = None) -> RedirectResponse:
     })
     response = _redirect("https://oauth.yandex.ru/authorize?" + query)
     flow = f"{state}.{verifier}"
-    if review_for and 0 < review_for <= 9223372036854775807:
+    if link_for and 0 < link_for <= 9223372036854775807:
+        flow += f".link-{link_for}"
+    elif review_for and 0 < review_for <= 9223372036854775807:
         flow += f".{review_for}"
     response.set_cookie(FLOW_COOKIE, flow, max_age=FLOW_SECONDS, **COOKIE_OPTIONS)
     return response
@@ -244,7 +246,7 @@ def callback(request: Request) -> RedirectResponse:
         raise HTTPException(404)
     client_id, _ = settings
     state, _, remainder = request.cookies.get(FLOW_COOKIE, "").partition(".")
-    verifier, _, review_for = remainder.partition(".")
+    verifier, _, destination = remainder.partition(".")
     returned_state = request.query_params.get("state", "")
     code = request.query_params.get("code", "")
     error = request.query_params.get("error")
@@ -260,8 +262,11 @@ def callback(request: Request) -> RedirectResponse:
         try:
             identity = yandex_identity(client_id, code, verifier)
             session = create_session(identity, _session_hash(request))
-            location = (f"/pacemakers/{review_for}#reviews"
-                        if re.fullmatch(r"[1-9][0-9]{0,18}", review_for) else "/account/profile")
+            location = "/account/profile"
+            if candidate := re.fullmatch(r"link-([1-9][0-9]{0,18})", destination):
+                location += f"?candidate_id={candidate[1]}"
+            elif re.fullmatch(r"[1-9][0-9]{0,18}", destination):
+                location = f"/pacemakers/{destination}#reviews"
         except (httpx.HTTPError, ValueError, KeyError, TypeError, PsycopgError, RuntimeError):
             location = "/?auth_error=unavailable"
     response = _redirect(location)

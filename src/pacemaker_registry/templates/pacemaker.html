@@ -33,12 +33,14 @@
     {% endif %}
     {% if profile.login %}<a class="profile-public-link" href="{{ profile.public_path }}">pacersreg.ru{{ profile.public_path }}</a>{% endif %}
   </div>
-  {% if profile.donation_url or can_edit_profile %}
+  {% set can_link_profile = yandex_login_enabled and not profile.is_linked and (not signed_in_account or signed_in_account.pacemaker_id is none) %}
+  {% if profile.donation_url or can_edit_profile or can_link_profile %}
   <div class="profile-actions">
     {% if profile.donation_url %}
     <a class="button button--primary profile-support" href="{{ profile.donation_url }}" target="_blank" rel="noopener noreferrer" aria-label="Оставить чаевые через CloudTips (откроется в новой вкладке)">Оставить чаевые <span aria-hidden="true">↗</span></a>
     {% endif %}
-    {% if can_edit_profile %}<a class="button profile-edit-link" href="/pacemakers/{{ profile.id }}/edit">Редактировать</a>{% endif %}
+    {% if can_edit_profile %}<a class="button profile-secondary-action" href="/pacemakers/{{ profile.id }}/edit">Редактировать</a>{% endif %}
+    {% if can_link_profile %}<a class="button profile-secondary-action" href="/account/profile?candidate_id={{ profile.id }}">Это я</a>{% endif %}
   </div>
   {% endif %}
 </section>

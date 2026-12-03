@@ -1,7 +1,7 @@
 """Choose or create a pacemaker profile for an authenticated account."""
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from psycopg import Error as PsycopgError
 from psycopg.errors import UniqueViolation
@@ -10,6 +10,8 @@ from psycopg.types.json import Jsonb
 from pacemaker_registry import auth, db
 from pacemaker_registry.names import name_key, normalize_name, read_name_rules
 from pacemaker_registry.profiles import normalize_profile_login
+
+PROFILE_TAKEN = 'Этот профиль уже связан с другим аккаунтом.'
 
 
 def _matching_profiles(connection, last_name, first_name):
@@ -40,8 +42,11 @@ def _bind_profile(account, last_name, first_name, candidate_id, login, publish_e
         connection.execute('LOCK TABLE pacemakers IN SHARE ROW EXCLUSIVE MODE')
         matches = _matching_profiles(connection, last_name, first_name)
         if candidate_id is not None:
-            if not any(pid == candidate_id and owner is None for pid, _, owner in matches):
+            candidate = next((match for match in matches if match[0] == candidate_id), None)
+            if candidate is None:
                 raise ValueError('Карточка больше недоступна. Проверьте список.')
+            if candidate[2] is not None:
+                raise ValueError(PROFILE_TAKEN)
             connection.execute('UPDATE pacemakers SET account_id = %s WHERE id = %s', (account.id, candidate_id))
             return candidate_id
         if matches:
@@ -79,27 +84,47 @@ def _redirect(path):
 def create_profile_link_router(templates):
     router = APIRouter()
 
-    def render(request, account, *, last_name='', first_name='', searched=False, login=None,
+    def render(request, account, *, last_name='', first_name='', searched=False, candidate_id=None, login=None,
                error=None, status_code=200, publish_email=False, use_photo=True):
         try:
             with db.connect_database() as connection:
+                matches = []
                 if linked_id := _linked_id(connection, account.id):
-                    return _redirect(f'/pacemakers/{linked_id}')
-                matches = _matching_profiles(connection, last_name, first_name) if searched else []
+                    if candidate_id is None or candidate_id == linked_id:
+                        return _redirect(f'/pacemakers/{linked_id}')
+                    error, status_code = 'К вашему аккаунту уже привязан другой профиль.', 409
+                elif candidate_id is not None:
+                    candidate = connection.execute(
+                        f"""SELECT {db.PACEMAKER_NAMES}, p.account_id
+                            FROM pacemakers p WHERE p.id = %s AND {db.PUBLIC_PACEMAKER}""", (candidate_id,),
+                    ).fetchone()
+                    if candidate is None:
+                        raise HTTPException(404, 'Профиль пейсмейкера не найден.')
+                    last_name, first_name, owner = candidate
+                    if owner is not None:
+                        error, status_code = PROFILE_TAKEN, 409
+                    else:
+                        matches = [(candidate_id, f'{last_name} {first_name}', None)]
+                elif searched:
+                    matches = _matching_profiles(connection, last_name, first_name)
         except (PsycopgError, RuntimeError):
             raise HTTPException(503, 'Не удалось загрузить профили. Попробуйте позже.') from None
         return templates.TemplateResponse(request=request, name='profile_link.html', context={
             'last_name': last_name, 'first_name': first_name, 'searched': searched,
             'candidates': [(pid, name) for pid, name, owner in matches if owner is None],
             'has_matches': bool(matches), 'login': _suggested_login(account.login) if login is None else login,
-            'error': error, 'publish_email': publish_email, 'use_photo': use_photo,
+            'error': error, 'publish_email': publish_email, 'use_photo': use_photo, 'candidate_id': candidate_id,
         }, status_code=status_code)
 
     @router.get('/account/profile')
-    def profile_setup(request: Request):
+    def profile_setup(request: Request,
+                      candidate_id: Annotated[int | None, Query(gt=0, le=9223372036854775807)] = None):
         if account := getattr(request.state, 'account', None):
-            return render(request, account, last_name=account.last_name or '', first_name=account.first_name or '')
-        return _redirect('/auth/yandex' if auth.oauth_settings() else '/')
+            return render(request, account, last_name=account.last_name or '', first_name=account.first_name or '',
+                          candidate_id=candidate_id)
+        if not auth.oauth_settings():
+            return _redirect('/')
+        return _redirect(f'/auth/yandex?link_for={candidate_id}' if candidate_id is not None else '/auth/yandex')
 
     @router.post('/account/profile')
     def profile_submit(

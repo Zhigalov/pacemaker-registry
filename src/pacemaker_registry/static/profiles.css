@@ -73,8 +73,8 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
 .profile-location { color: var(--muted); }
 .profile-preferred-distances { margin: 0; color: var(--muted); font-size: .85rem; }
 .profile-public-link { color: var(--accent); font-size: .8rem; overflow-wrap: anywhere; text-underline-offset: .18em; }
-.profile-edit-link { border-color: var(--line); color: var(--accent); background: var(--surface-subtle); }
-.profile-edit-link:hover { background: var(--accent-soft); }
+.profile-secondary-action { border-color: var(--line); color: var(--accent); background: var(--surface-subtle); }
+.profile-secondary-action:hover { background: var(--accent-soft); }
 .profile-information { display: grid; grid-template-columns: minmax(0, 1fr) 18.5rem; align-items: start; gap: 1rem; margin-top: 1rem; }
 .profile-information:not(:has(.profile-contact-panel)) { grid-template-columns: minmax(0, 1fr); }
 .profile-story { display: grid; gap: 1rem; min-width: 0; }

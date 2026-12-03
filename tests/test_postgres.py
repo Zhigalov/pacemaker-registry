@@ -695,6 +695,79 @@ def test_profile_onboarding_creates_with_optional_identity_details(database, mon
         assert ('test@example.com' in page.text) is publish_email
 
 
+@pytest.mark.parametrize('taken_during_login', [False, True])
+def test_link_from_profile_resumes_after_yandex_login(database, monkeypatch, taken_during_login):
+    from urllib.parse import parse_qs, urlsplit
+
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    monkeypatch.setenv('YANDEX_OAUTH_CLIENT_ID', 'test-client')
+    origin = 'https://pacersreg.ru'
+    monkeypatch.setenv('YANDEX_OAUTH_ORIGIN', origin)
+    monkeypatch.setattr(auth, 'yandex_identity', lambda *args: auth.YandexIdentity('111', 'signed-in'))
+    other_token = auth.create_session(auth.YandexIdentity('222', 'other'), None)
+    with database() as connection:
+        target, spare = connection.execute(
+            """INSERT INTO pacemakers (last_name, first_name, login)
+               VALUES ('Семёнов', 'Артём', 'semyonov'), ('Иванов', 'Пётр', NULL) RETURNING id"""
+        ).fetchall()
+    target, spare = target[0], spare[0]
+    profile_url = f'/pacemakers/{target}'
+    link_url = f'/account/profile?candidate_id={target}'
+    spare_link = f'/account/profile?candidate_id={spare}'
+    button = f'href="{link_url}">Это я</a>'
+    ownership_form = {'last_name': 'Семёнов', 'first_name': 'Артём', 'action': 'link', 'candidate_id': target}
+    headers = {'Origin': origin}
+
+    with TestClient(app, base_url=origin, follow_redirects=False) as client:
+        assert button in client.get(profile_url).text
+        assert button in client.get('/p/semyonov').text
+        login = client.get(link_url)
+        assert login.headers['location'] == f'/auth/yandex?link_for={target}'
+        authorize = client.get(login.headers['location'])
+        state = parse_qs(urlsplit(authorize.headers['location']).query)['state'][0]
+        assert client.cookies[auth.FLOW_COOKIE].endswith(f'.link-{target}')
+
+        if taken_during_login:
+            with TestClient(app, base_url=origin, follow_redirects=False) as other:
+                other.cookies.set(auth.SESSION_COOKIE, other_token)
+                assert other.post('/account/profile', data=ownership_form, headers=headers).status_code == 303
+
+        callback = client.get(auth.CALLBACK_PATH, params={'state': state, 'code': 'fake-code'})
+        assert callback.headers['location'] == link_url
+        confirmation = client.get(link_url)
+        if taken_during_login:
+            assert confirmation.status_code == 409
+            assert 'уже связан с другим аккаунтом' in confirmation.text
+            assert 'name="candidate_id"' not in confirmation.text
+            assert client.post('/account/profile', data=ownership_form, headers=headers).status_code == 422
+            assert client.get(spare_link).status_code == 200
+        else:
+            assert button in client.get(profile_url).text
+            assert confirmation.status_code == 200
+            assert 'Привязать профиль' in confirmation.text
+            assert f'name="candidate_id" value="{target}"' in confirmation.text
+            assert 'Найти профиль' not in confirmation.text
+            assert client.post('/account/profile', data=ownership_form,
+                               headers={'Origin': 'https://example.test'}).status_code == 403
+            linked = client.post('/account/profile', data=ownership_form, headers=headers)
+            assert linked.status_code == 303 and linked.headers['location'] == profile_url
+            assert 'Редактировать' in client.get(profile_url).text
+            assert 'Это я</a>' not in client.get(f'/pacemakers/{spare}').text
+            assert client.get(spare_link).status_code == 409
+        assert button not in client.get(profile_url).text
+        client.cookies.clear()
+        assert button not in client.get(profile_url).text
+    with database() as connection:
+        owner, = connection.execute(
+            'SELECT a.yandex_user_id FROM pacemakers p JOIN accounts a ON a.id = p.account_id WHERE p.id = %s',
+            (target,),
+        ).fetchone()
+    assert owner == ('222' if taken_during_login else '111')
+
+
 def test_concurrent_draft_imports_allow_only_one_captain(database):
     migrate.migrate()
     with database() as connection:

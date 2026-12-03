@@ -6,18 +6,24 @@
 {% endblock %}
 {% block content %}
 <section class="profile-link">
-<h1>Мой профиль</h1>
-<p>Проверьте фамилию и имя, чтобы найти свою карточку в реестре.</p>
+<h1>{{ 'Привязать профиль' if candidate_id else 'Мой профиль' }}</h1>
 {% if error %}<p class="profile-link-error" role="alert">{{ error }}</p>{% endif %}
+{% if candidate_id %}
+{% if candidates %}<p>Проверьте, что это ваша карточка, и подтвердите привязку.</p>{% endif %}
+{% else %}
+<p>Проверьте фамилию и имя, чтобы найти свою карточку в реестре.</p>
 <form method="post" class="profile-link-search">
   <label>Фамилия <input name="last_name" value="{{ last_name }}" autocomplete="family-name" maxlength="120" required></label>
   <label>Имя <input name="first_name" value="{{ first_name }}" autocomplete="given-name" maxlength="120" required></label>
   <button class="button button--primary" name="action" value="search">Найти профиль</button>
 </form>
+{% endif %}
 
 {% if candidates %}
+{% if not candidate_id %}
 <h2>Найденные профили</h2>
 <p>Откройте карточку и убедитесь, что это вы.</p>
+{% endif %}
 {% for id, name in candidates %}
 <form method="post" class="profile-link-candidate">
   <input type="hidden" name="last_name" value="{{ last_name }}">
@@ -53,6 +59,10 @@
   <button class="button button--primary" name="action" value="create">Создать профиль</button>
 </form>
 {% endif %}
+{% if candidate_id %}
+<a href="/pacemakers/{{ candidate_id }}" class="quiet-link profile-link-skip">Вернуться к профилю</a>
+{% else %}
 <a href="/" class="quiet-link profile-link-skip">Перейти к рейтингу</a>
+{% endif %}
     </section>
 {% endblock %}

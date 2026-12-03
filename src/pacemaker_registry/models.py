@@ -108,6 +108,7 @@ class PacemakerProfile:
     rank: int | None = None
     donation_url: str | None = None
     preferred_distances: tuple[str, ...] = ()
+    is_linked: bool = False
 
     @property
     def public_path(self) -> str:

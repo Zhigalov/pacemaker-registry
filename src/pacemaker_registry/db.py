@@ -180,7 +180,8 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         rows = _read_rows(connection,
             f"""SELECT p.id, {PACEMAKER_NAMES}, p.motto AS about, p.avatar_key, p.contacts,
                       p.achievements, p.profile_version AS version, p.login, c.name AS city,
-                      bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances
+                      bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances,
+                      p.account_id IS NOT NULL AS is_linked
                FROM pacemakers p LEFT JOIN cities c ON c.id = p.city_id
                LEFT JOIN running_clubs bc ON bc.id = p.club_id
                WHERE p.id = (SELECT COALESCE(merged_into_id, id) FROM pacemakers WHERE id = %s)
