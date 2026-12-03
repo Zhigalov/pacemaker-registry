@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date, datetime
 import re
 from dataclasses import dataclass
 from decimal import Decimal
@@ -129,6 +130,8 @@ def parse_result_payloads(
     if not all(required_fields.values()):
         raise ResultImportError("В ответе RussiaRunning не хватает обязательных полей.")
 
+    place = event.get("place")
+    city = place.rsplit(",", 1)[-1].strip() if isinstance(place, str) else ""
     return RaceResult(
         athlete_name=required_fields["athlete_name"],
         source_event_id=str(required_fields["source_event_id"]),
@@ -140,7 +143,18 @@ def parse_result_payloads(
         pace=required_fields["pace"],
         checkpoints=tuple(checkpoints),
         source_url=link.source_url,
+        held_on=_event_date(event.get("beginDate")),
+        city=city or None,
     )
+
+
+def _event_date(value: object) -> date | None:
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value).date()
+        except ValueError:
+            pass
+    return None
 
 
 async def load_race_result(value: str) -> RaceResult:

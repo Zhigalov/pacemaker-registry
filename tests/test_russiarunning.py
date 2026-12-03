@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from pacemaker_registry.imports import Checkpoint, InvalidResultUrl, guess_target_time
@@ -36,6 +38,9 @@ def test_parse_result_uses_chip_time_and_absolute_checkpoint_time() -> None:
     event = {
         "id": "490b438c-8b18-4162-8382-4f1b480960cd",
         "title": "Международный Когалымский полумарафон",
+        "beginDate": "2026-09-05T08:00:00",
+        "endDate": "2026-09-06T12:30:00",
+        "place": "Ханты-Мансийский Автономный округ - Югра, Когалым",
         "races": [{"id": "race-id", "code": "21km", "distance": 21}],
     }
     options = {
@@ -78,6 +83,7 @@ def test_parse_result_uses_chip_time_and_absolute_checkpoint_time() -> None:
     assert result.source_event_id == "490b438c-8b18-4162-8382-4f1b480960cd"
     assert result.source_participant_id == "827f5fcd-eaaf-41c0-93d2-ed4fd58de206"
     assert result.event_name == "Международный Когалымский полумарафон"
+    assert (result.held_on, result.city) == (date(2026, 9, 5), "Когалым")
     assert result.distance_km == "21,1"
     assert result.chip_time == "01:53:53"
     assert result.target_time == "01:54"
@@ -141,6 +147,7 @@ def test_parse_result_falls_back_to_individual_checkpoint_time() -> None:
 
     result = parse_result_payloads(link, event, options, profile)
 
+    assert (result.held_on, result.city) == (None, None)
     assert result.checkpoints == (
         Checkpoint(
             distance_km="3,00",

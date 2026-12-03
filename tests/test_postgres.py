@@ -1,7 +1,7 @@
 """Opt-in integration tests against a disposable LOCAL PostgreSQL database only."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
-from datetime import date
+from datetime import date, timedelta
 import os
 import re
 from uuid import uuid4
@@ -735,8 +735,12 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     monkeypatch.setattr(auth, "request_account", lambda _: actor)
     assert save_published_result(sample(source_event_id="other-event", event_name="Открытый старт"), "00:50")
     source = "https://results.runc.run/event/test/result/"
-    first = sample(event_name="Тайный старт", distance_km="21.1", source_url=source + "1/")
-    second = sample(athlete_name="Пейсмейкер Второй", source_url=source + "2/")
+    imported_day = date.today() - timedelta(days=14)
+    corrected_day = imported_day + timedelta(days=1)
+    first = sample(event_name="Тайный старт", distance_km="21.1", source_url=source + "1/",
+                   held_on=imported_day, city="Екатеринбург")
+    second = sample(athlete_name="Пейсмейкер Второй", source_url=source + "2/",
+                    held_on=imported_day, city="Екатеринбург")
     wrong = sample(source_event_id="other-event", source_url=source + "3/")
     results = {entry.source_url: entry for entry in (first, second, wrong)}
 
@@ -745,12 +749,15 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
 
     monkeypatch.setattr(main, "load_race_result", fetch)
     client = TestClient(main.app, follow_redirects=False)
+    preview = client.post("/add", data={"result_url": first.source_url}).text
+    assert f'<time datetime="{imported_day}">' in preview and "<span>Екатеринбург</span>" in preview
     response = client.post("/results", data={"result_url": first.source_url, "target_time": "00:50"})
     assert response.status_code == 303, response.text
     event = db.get_event_by_source(first.source_event_id)
     path = f"/events/{event.id}"
     assert response.headers["location"] == path + "?notice=added"
     assert event.is_draft and event.captain_account_id == captain.id
+    assert (event.held_on, event.city) == (imported_day, "Екатеринбург")
     page = client.get(path)
     assert "Testov First" in page.text and "Черновик" in page.text
     assert "21,1 км" in page.text
@@ -759,6 +766,8 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Как получается итоговая оценка" not in page.text
     settings = client.get(path + "/draft").text
     assert "Отправить на модерацию" in settings and "Оценка за финиш" in settings
+    assert f'name="held_on" value="{imported_day}"' in settings
+    assert 'name="city" maxlength="120" value="Екатеринбург"' in settings
     assert "Добавить в черновик" not in settings and "Как получается итоговая оценка" not in settings
     opened, = db.get_event_results(event)
     detail_path = f"/results/{opened.id}"
@@ -790,6 +799,13 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Тайный старт" in client.get("/events?status=draft").text
 
     actor = captain
+    invalid_date = client.post(path + "/draft", data=dict(data, action="save", held_on="2026-02-30", city="Казань"))
+    assert invalid_date.status_code == 422 and "Укажите корректную дату проведения." in invalid_date.text
+    assert 'name="city" maxlength="120" value="Казань"' in invalid_date.text
+    assert (db.get_event(event.id).held_on, db.get_event(event.id).city) == (imported_day, "Екатеринбург")
+    corrected = client.post(path + "/draft", data=dict(data, action="save", held_on=str(corrected_day),
+                                                       city="  Нижний   Новгород  "))
+    assert corrected.status_code == 303
     assert client.post(path + "/preview-result", data={"result_url": wrong.source_url}).status_code == 422
     assert client.post(path + "/preview-result", data={"result_url": second.source_url}).status_code == 200
     result_form = {"result_url": second.source_url, "target_time": "00:49", "event_id": event.id}
@@ -806,14 +822,17 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert saved_response.headers["location"] == path + "/draft?notice=draft"
     saved = db.get_event(event.id)
     assert saved.is_draft and saved.target_time_type == "sub_minute" and saved.formula.left_good == -11
+    assert (saved.held_on, saved.city) == (corrected_day, "Нижний Новгород")
     actor = admin
     assert "Опубликовать" in client.get(path + "/draft").text
     assert client.post(path + "/draft", data=data).headers["location"].endswith("?notice=published")
     assert db.get_event(event.id).status == EventStatus.AVAILABLE
     assert client.post(path + "/draft", data=data).status_code == 409
     actor = outsider
-    assert client.get(path).status_code == client.get(detail_path).status_code == 200
-    assert "Как получается итоговая оценка" in client.get(path).text
+    public = client.get(path)
+    assert public.status_code == client.get(detail_path).status_code == 200
+    assert "Как получается итоговая оценка" in public.text
+    assert f'<time datetime="{corrected_day}">' in public.text and "<span>Нижний Новгород</span>" in public.text
     assert client.get(path + "/draft").headers["location"] == path
     assert "Тайный старт" in client.get("/events?status=available").text
     assert "Тайный старт" not in client.get("/events?status=draft").text
@@ -1217,8 +1236,10 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     draft = page + '/draft'
     inbox = '/admin/support'
     finish_guidance = 'От −30 до 0 секунд отлично, от −60 до −30 хорошо.'
+    held_on = date.today() - timedelta(days=7)
     payload = {'target_time_type': 'round', 'action': 'submit', 'finish_guidance': finish_guidance,
-               **asdict(EventRatingConfig())}
+               'held_on': str(held_on), 'city': 'Казань', 'splits_enabled': ['false', 'true'],
+               **asdict(EventRatingConfig()), **asdict(PaceRatingConfig())}
     screenshot = BytesIO()
     Image.new('RGB', (800, 500), '#176f59').save(screenshot, format='PNG')
     files = {'images': ('team.png', screenshot.getvalue(), 'image/png')}
@@ -1243,7 +1264,9 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
 
     response = client.post(draft, data=payload, files=files)
     assert response.status_code == 303 and response.headers['location'] == page + '?notice=submitted'
-    assert db.get_event(event_id).status == EventStatus.PENDING_REVIEW
+    pending = db.get_event(event_id)
+    assert pending.status == EventStatus.PENDING_REVIEW
+    assert (pending.held_on, pending.city) == (held_on, 'Казань')
     assert 'На модерации' in client.get(page).text
     assert result.event_name in client.get('/events?status=pending_review').text
     assert client.post(draft, data=payload, files=files).status_code == 409
@@ -1320,6 +1343,7 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     assert client.post(new_review + '/decision', data={'action': 'approve'}).status_code == 303
     actor = None
     assert 'Опубликовано' in client.get(page).text
+    assert (db.get_event(event_id).held_on, db.get_event(event_id).city) == (held_on, 'Казань')
     assert db.load_registry(event_id=event_id).result_count == 2
 
 

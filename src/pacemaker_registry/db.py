@@ -375,10 +375,10 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         normalized = normalize_name(last_name, first_name, read_name_rules(connection))
         if event_id is None:
             connection.execute(
-                """INSERT INTO events (source_event_id, name, target_time_type, captain_account_id, status)
-                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT (source_event_id) DO NOTHING""",
+                """INSERT INTO events (source_event_id, name, target_time_type, captain_account_id, status, held_on, city)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source_event_id) DO NOTHING""",
                 (result.source_event_id, result.event_name, target_time_type, account.id if account else None,
-                 EventStatus.DRAFT if account else EventStatus.AVAILABLE),
+                 EventStatus.DRAFT if account else EventStatus.AVAILABLE, result.held_on, result.city),
             )
         rows = _read_rows(connection,
             f"SELECT {EVENT_FIELDS} FROM events e WHERE e.source_event_id = %s FOR UPDATE",
@@ -517,13 +517,14 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
 
 
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
-                     body='', finish_guidance='', images=()):
+                     held_on, city, body='', finish_guidance='', images=()):
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
     with connect_database() as connection:
         updated = connection.execute(
             """UPDATE events e SET target_time_type = %s, status = %s,
-                      rating_config = %s, pace_rating_config = COALESCE(%s, pace_rating_config), splits_enabled = %s
+                      rating_config = %s, pace_rating_config = COALESCE(%s, pace_rating_config), splits_enabled = %s,
+                      held_on = %s, city = %s
                FROM accounts a
                WHERE e.id = %s AND e.status = 'draft' AND a.id = %s
                AND (a.is_admin OR (e.captain_account_id = a.id AND %s <> 'publish'))
@@ -532,7 +533,7 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
             (target_time_type, status,
              Jsonb(asdict(config)) if config is not None else None,
              Jsonb(asdict(pace_config)) if pace_config is not None else None, splits_enabled,
-             event_id, account.id, action),
+             held_on, city, event_id, account.id, action),
         ).fetchone()
         if not updated:
             return False, None

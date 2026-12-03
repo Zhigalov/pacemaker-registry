@@ -85,6 +85,18 @@
 {% if draft_settings %}
 <form class="event-draft-settings" action="/events/{{ event.id }}/draft" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
   <script type="application/json" data-draft-defaults>{{ draft_defaults | tojson }}</script>
+  {% set metadata = draft_metadata or {} %}
+  <section class="event-editor draft-metadata" aria-labelledby="draft-metadata-title">
+    <h2 id="draft-metadata-title">Дата и место проведения</h2>
+    <div class="draft-metadata-fields">
+      <label>Дата проведения
+        <input type="date" name="held_on" value="{{ metadata.get('held_on', event.held_on.isoformat() if event.held_on else '') }}">
+      </label>
+      <label>Город
+        <input type="text" name="city" maxlength="120" value="{{ metadata.get('city', event.city or '') }}">
+      </label>
+    </div>
+  </section>
 {% endif %}
 {% if can_edit_event %}
 {% set rating_tag = 'section' if event.is_draft else 'form' %}

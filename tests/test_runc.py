@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from pacemaker_registry.runc import parse_result_html, parse_result_url
@@ -9,6 +11,7 @@ RESULT_URL = (
 )
 RESULT_HTML = """
 <h1 class="header-results-race__heading">СберПрайм Московский Марафон 10 км</h1>
+<div class="header-results-race__date">26 сентября 2026, Москва, 10 км</div>
 <div class="results-race-detail__top-racer-name">Дыскин&nbsp;Артём</div>
 <div class="results-indicator">
   <div class="results-indicator__label">Результат от личного старта</div>
@@ -75,6 +78,7 @@ def test_parse_result_html_calculates_split_paces_and_finish() -> None:
     assert result.source_event_id == "runc:moscow_marathon_10_km2026"
     assert result.source_participant_id == "705d9a43-cf7b-5669-9028-bbabdbe77a8c"
     assert result.event_name == "СберПрайм Московский Марафон 10 км"
+    assert (result.held_on, result.city) == (date(2026, 9, 26), "Москва")
     assert result.distance_km == "10"
     assert result.chip_time == "00:39:00"
     assert result.target_time == "00:39"
@@ -93,6 +97,12 @@ def test_parse_result_html_calculates_split_paces_and_finish() -> None:
             pace_per_km="03:54",
         ),
     )
+
+
+def test_result_import_with_no_event_metadata() -> None:
+    html = RESULT_HTML.replace('26 сентября 2026, Москва, 10 км', '')
+    result = parse_result_html(parse_result_url(RESULT_URL), html)
+    assert (result.held_on, result.city) == (None, None)
 
 
 @pytest.mark.parametrize(

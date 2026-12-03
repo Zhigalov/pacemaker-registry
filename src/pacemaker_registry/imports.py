@@ -1,5 +1,6 @@
 """Source-independent result models, import errors and flag-time guessing."""
 from dataclasses import dataclass
+from datetime import date
 from pacemaker_registry.times import elapsed_seconds
 
 
@@ -35,6 +36,8 @@ class RaceResult:
     pace: str
     checkpoints: tuple[Checkpoint, ...]
     source_url: str
+    held_on: date | None = None
+    city: str | None = None
 
 
 def guess_target_time(chip_time: str, target_time_type: str | None = None) -> str:

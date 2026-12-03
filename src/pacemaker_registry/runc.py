@@ -1,6 +1,7 @@
 import html
 import re
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
@@ -19,6 +20,10 @@ RUNC_ORIGIN = "https://results.runc.run"
 EVENT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_,-]+$")
 RESULT_ID_PATTERN = re.compile(r"^[0-9]+$")
 TAG_PATTERN = re.compile(r"<[^>]+>")
+MONTHS = dict(zip(
+    "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(),
+    range(1, 13), strict=True,
+))
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +120,8 @@ def parse_result_html(link: RuncResultLink, document: str) -> RaceResult:
     source_participant_id = str(
         uuid5(NAMESPACE_URL, f"runc:{link.event_code}:{link.result_id}")
     )
+    date_text, _, location = _text_by_class(document, "header-results-race__date").partition(",")
+    city = location.partition(",")[0].strip()
     return RaceResult(
         athlete_name=athlete_name,
         source_event_id=f"runc:{link.event_code}",
@@ -126,6 +133,8 @@ def parse_result_html(link: RuncResultLink, document: str) -> RaceResult:
         pace=f"{_pace_value(pace)} /км",
         checkpoints=tuple(checkpoints),
         source_url=link.source_url,
+        held_on=_event_date(date_text.strip()),
+        city=city if city and not city[0].isdigit() else None,
     )
 
 
@@ -162,6 +171,17 @@ def _text_by_class(document: str, class_name: str) -> str:
         flags=re.DOTALL | re.IGNORECASE,
     )
     return _clean_html(match.group(1)) if match else ""
+
+
+def _event_date(value: str) -> date | None:
+    parts = value.casefold().split()
+    if len(parts) != 3:
+        return None
+    day, month, year = parts
+    try:
+        return date(int(year), MONTHS[month], int(day))
+    except (ValueError, KeyError):
+        return None
 
 
 def _parse_indicators(document: str) -> dict[str, str]:

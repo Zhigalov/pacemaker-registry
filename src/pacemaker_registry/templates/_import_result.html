@@ -18,6 +18,12 @@
           <p class="eyebrow">Участник</p>
           <h2 id="result-title">{{ result.athlete_name }}</h2>
           <p class="event-name">{{ result.event_name }}</p>
+          {% if not event and (result.held_on or result.city) %}
+          <p class="event-note event-meta">
+            {% if result.held_on %}<span><time datetime="{{ result.held_on.isoformat() }}">{{ result.held_on.strftime('%d.%m.%Y') }}</time></span>{% endif %}
+            {% if result.city %}<span>{{ result.city }}</span>{% endif %}
+          </p>
+          {% endif %}
         </div>
         <div class="result-heading-actions">
           <a class="source-link" href="{{ result.source_url }}" target="_blank" rel="noreferrer">Открыть источник ↗</a>
