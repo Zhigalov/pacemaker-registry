@@ -5,12 +5,22 @@
 <script src="{{ asset_url('about.js') }}" defer></script>
 {% endblock %}
 {% macro about_section(id, title) %}
-  <details id="{{ id }}" class="rating-methodology">
-    <summary>{{ title }}</summary>
-    <div class="rating-methodology-content">
-      {{ caller() }}
+  <div class="about-section">
+    <div class="about-section-share">
+      <a class="button about-section-link" href="/about#{{ id }}" aria-label="Скопировать ссылку на раздел «{{ title }}»" title="Скопировать ссылку" data-copy-section>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 13.5a4 4 0 0 0 5.7.2l3.5-3.5a4 4 0 0 0-5.7-5.7l-2 2M14 10.5a4 4 0 0 0-5.7-.2l-3.5 3.5a4 4 0 0 0 5.7 5.7l2-2"/>
+        </svg>
+      </a>
+      <span class="about-copy-status" role="status"></span>
     </div>
-  </details>
+    <details id="{{ id }}" class="rating-methodology">
+      <summary>{{ title }}</summary>
+      <div class="rating-methodology-content">
+        {{ caller() }}
+      </div>
+    </details>
+  </div>
 {% endmacro %}
 {% macro guide_image(file, width, height, alt) %}
   <img src="{{ asset_url(file) }}" width="{{ width }}" height="{{ height }}" loading="lazy" alt="{{ alt }}">
@@ -19,7 +29,7 @@
 <article class="about-page">
   <h1>О проекте</h1>
 
-  {% call about_section('registry-purpose', 'Зачем нужен реестр') %}
+  {% call about_section('registry-purpose', 'Назначение реестра') %}
     <h2 class="about-project-title">Рейтинг пейсмейкеров — инструмент профессионального развития и взаимодействия</h2>
     <p class="about-lead">Мы создаём рейтинг не просто для того, чтобы распределить пейсмейкеров по местам. Наша задача — сформировать единую профессиональную базу, которая будет полезна самим пейсмейкерам, капитанам команд и организаторам стартов.</p>
 
@@ -40,7 +50,7 @@
     <p>Именно в этом мы видим главную ценность рейтинга: он должен помогать каждому участнику сообщества и постепенно повышать общий уровень пейсмейкинга.</p>
   {% endcall %}
 
-  {% call about_section('rating-formulas', 'Как считаются оценки и рейтинг') %}
+  {% call about_section('rating-formulas', 'Оценки и рейтинг') %}
     <h3>По каким правилам строится рейтинг</h3>
     <ol class="about-steps">
       <li><strong>Точность финиша.</strong> Чтобы получить максимальные 10 баллов за финиш, достаточно попасть в финишные ворота — уложиться в допуск организатора. За пределами ворот балл снижается по шкале соревнования.</li>
@@ -90,7 +100,7 @@
     <p class="about-note">В примерах учёт отсечек выключен. Для сравнения серий использована одна дистанция и цель — марафон за 3:00:00. Значения округлены до тысячных.</p>
   {% endcall %}
 
-  {% call about_section('add-event', 'Как добавить новое соревнование?') %}
+  {% call about_section('add-event', 'Добавление соревнования') %}
     <p>Подготовьте ссылки на результаты всех пейсмейкеров команды. На скриншотах показан учебный забег.</p>
     <ol class="about-steps">
       <li>
@@ -122,7 +132,7 @@
     <p>Проверка занимает до 24 часов. Соревнование появится в реестре после одобрения. Администратор может опубликовать его сразу.</p>
   {% endcall %}
 
-  {% call about_section('link-profile', 'Как войти и привязать профиль?') %}
+  {% call about_section('link-profile', 'Вход и привязка профиля') %}
     <ol class="about-steps">
       <li>
         <strong>Войдите через Яндекс ID.</strong>
@@ -142,7 +152,7 @@
     </ol>
   {% endcall %}
 
-  {% call about_section('tips', 'Как подключить CloudTips и получать чаевые?') %}
+  {% call about_section('tips', 'Чаевые через CloudTips') %}
     <p id="faq">Кнопка «Поддержать» в профиле открывает вашу платёжную страницу CloudTips. Поступления, баланс и вывод на карту доступны в CloudTips.</p>
     <ol class="about-steps">
       <li>
@@ -175,7 +185,7 @@
     <p class="about-note">Чтобы убрать кнопку, очистите поле «Ссылка для донатов» и снова сохраните профиль. На иллюстрациях показан пример.</p>
   {% endcall %}
 
-  {% call about_section('questions', 'Есть вопросы?') %}
+  {% call about_section('questions', 'Поддержка') %}
     <p>Если нужна помощь или вы заметили ошибку, напишите нам. К обращению можно приложить скриншоты и указать Telegram или почту для ответа. <a href="/support">Открыть форму обращения</a></p>
   {% endcall %}
 </article>

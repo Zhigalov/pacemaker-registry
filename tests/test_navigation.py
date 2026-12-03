@@ -31,10 +31,19 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
 
     response = TestClient(app).get('/about')
     assert response.status_code == 200
-    sections = ('registry-purpose', 'rating-formulas', 'add-event', 'link-profile', 'tips', 'questions')
+    sections = {
+        'registry-purpose': 'Назначение реестра',
+        'rating-formulas': 'Оценки и рейтинг',
+        'add-event': 'Добавление соревнования',
+        'link-profile': 'Вход и привязка профиля',
+        'tips': 'Чаевые через CloudTips',
+        'questions': 'Поддержка',
+    }
     assert response.text.count('<details ') == len(sections)
-    for section in sections:
+    for section, title in sections.items():
         assert f'<details id="{section}" class="rating-methodology">' in response.text
+        assert f'<summary>{title}</summary>' in response.text
+        assert f'href="/about#{section}" aria-label="Скопировать ссылку на раздел «{title}»"' in response.text
     assert 'href="/support">Открыть форму обращения' in response.text
     assert 'href="/about" aria-current="page"' in response.text
     for heading in ('По каким правилам строится рейтинг', 'Детали расчёта', 'Опыт и качество',

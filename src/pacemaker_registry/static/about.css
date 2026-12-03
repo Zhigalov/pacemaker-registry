@@ -5,7 +5,22 @@
 .about-page h1 { margin: 0; font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.04em; }
 .about-page a { color: var(--accent); text-underline-offset: .18em; }
 .about-lead { font-size: clamp(1.05rem, 3vw, 1.2rem); font-weight: 570; }
-.about-page .rating-methodology > summary { font-size: 1rem; }
+.about-section { position: relative; }
+.about-section > .rating-methodology > summary { gap: calc(var(--button-min-height) + .9rem); font-size: 1rem; }
+.about-section-share { position: absolute; z-index: 1; inset: .4rem 2.5rem auto auto; }
+.about-section-link { width: var(--button-min-height); padding: 0; }
+.about-section-link:hover, .about-section-link:focus-visible { background: var(--accent-soft); }
+.about-copy-status:not(:empty) {
+  position: absolute;
+  inset: calc(100% + .25rem) 0 auto auto;
+  z-index: 1;
+  padding: .3rem .6rem;
+  border-radius: .45rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: .82rem;
+  white-space: nowrap;
+}
 .about-page .rating-methodology-content { color: inherit; font-size: 1rem; }
 .about-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .75rem; margin: 1.25rem 0; }
 .about-example { margin: 0; padding: clamp(.9rem, 3vw, 1.3rem); border: 1px solid var(--line); border-radius: .9rem; background: white; }
