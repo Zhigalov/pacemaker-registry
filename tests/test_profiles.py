@@ -7,7 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
 from pacemaker_registry import avatars, db
-from pacemaker_registry.main import app
+from pacemaker_registry.main import app, asset_url
 from pacemaker_registry.models import PacemakerProfile, RegistryCard, Registry, RegistryPacemaker
 from pacemaker_registry.profile_routes import _save
 from pacemaker_registry.profiles import normalize_contacts, profile_form_values, contact_view
@@ -187,8 +187,8 @@ async def test_profile_cards_contacts_achievements_and_no_empty_motto(monkeypatc
     assert 'src="/static/social-telegram.svg"' in response.text
     assert '<strong>@pacer_one</strong>' in response.text
     assert 'Выпускник Первой школы пейсмейкеров' in response.text
-    assert 'src="/static/first-pacers-school.jpg"' in response.text
-    assert 'class="achievement-tooltip"' in response.text
+    assert f'src="{asset_url("first-pacers-school.jpg")}"' in response.text
+    assert 'data-achievement="pshp_graduate"' in response.text
     assert 'не подтвержден' not in response.text
     assert 'href="/pacemakers/7/edit"' in response.text
 

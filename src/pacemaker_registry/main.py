@@ -47,6 +47,7 @@ from pacemaker_registry.registry import score_result
 from pacemaker_registry.sources import load_race_result, result_source_links as _result_source_links
 from pacemaker_registry.times import format_target_time, normalize_target_time
 from pacemaker_registry.avatars import avatar_url
+from pacemaker_registry.achievements import ACHIEVEMENTS
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -93,6 +94,7 @@ templates = Jinja2Templates(
     directory=PACKAGE_DIR / "templates", context_processors=[analytics_context, auth.auth_context],
 )
 templates.env.globals["asset_url"] = asset_url
+templates.env.globals["achievement_types"] = ACHIEVEMENTS
 templates.env.globals["default_filters"] = RegistryFilters()
 templates.env.filters["rating_color"] = rating_color_style
 templates.env.filters["avatar_url"] = avatar_url

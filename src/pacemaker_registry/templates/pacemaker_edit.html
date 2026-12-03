@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from '_achievement.html' import achievement_badge %}
+{% from '_achievement.html' import achievement_icon %}
 {% block title %}Редактировать профиль · {{ profile.full_name }}{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('profiles.css') }}">
@@ -102,10 +102,19 @@
   {% if can_edit_achievements %}
   <section class="profile-form-section" aria-labelledby="achievements-heading">
     <h2 id="achievements-heading">Достижения</h2>
+    <p class="contact-field-hint">В режиме «По результатам» значок появляется, когда выполнено условие. Ручная выдача или снятие действует, пока администратор не изменит настройку.</p>
     <div class="profile-achievement-choices">{% for code, achievement in achievement_types.items() %}
-      <label class="profile-checkbox achievement-choice">
-        <input type="checkbox" name="achievements" value="{{ code }}" aria-label="{{ achievement.title }}" aria-describedby="achievement-{{ code }}"{% if code in values.achievements %} checked{% endif %}>
-        {{ achievement_badge(code, achievement) }}
+      <label class="achievement-choice">
+        <span>{{ achievement_icon(code, achievement) }} {{ achievement.title }}</span>
+        <span class="registry-filter-select">
+          <select name="achievements">
+            <option value="">{{ 'По результатам' if achievement.automatic else 'Не выдано' }}</option>
+            <option value="{{ code }}"{% if code in values.achievements %} selected{% endif %}>Выдано вручную</option>
+            {% if achievement.automatic %}
+            <option value="-{{ code }}"{% if '-' ~ code in values.achievements %} selected{% endif %}>Снято вручную</option>
+            {% endif %}
+          </select>
+        </span>
       </label>
     {% endfor %}</div>
   </section>

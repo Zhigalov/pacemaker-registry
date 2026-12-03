@@ -13,7 +13,7 @@ from pacemaker_registry import auth, avatars, db
 from pacemaker_registry.profile_qr import profile_qr_image
 from pacemaker_registry.reviews import list_reviews
 from pacemaker_registry.profiles import (
-    ACHIEVEMENTS, CONTACT_TYPES, PROFILE_DISTANCES, contact_view,
+    CONTACT_TYPES, PROFILE_DISTANCES, contact_view,
     ProfileEdit, read_profile_form, profile_form_values,
 )
 
@@ -67,7 +67,7 @@ def create_profile_router(templates):
             context={'profile': profile, 'avatar_url': avatars.avatar_url(profile.avatar_key),
                      'values': profile_form_values(profile) if values is None else values,
                      'contact_types': CONTACT_TYPES,
-                     'achievement_types': ACHIEVEMENTS, 'profile_distances': PROFILE_DISTANCES,
+                     'profile_distances': PROFILE_DISTANCES,
                      'can_edit_achievements': auth.request_account(request).is_admin,
                      'choices': db.get_profile_choices(), 'error': error},
             status_code=status_code)
@@ -112,7 +112,7 @@ def create_profile_router(templates):
             'reviews': reviews, 'review_events': review_events, 'reviews_available': reviews_available,
             'review_average': sum(review['score'] for review in reviews) / len(reviews) if reviews else None,
             **notices,
-            'contacts': [contact_view(c) for c in profile.contacts], 'achievement_types': ACHIEVEMENTS,
+            'contacts': [contact_view(c) for c in profile.contacts],
             'profile_distances': PROFILE_DISTANCES,
             'can_edit_profile': account is not None and account.can_edit_profile(pacemaker_id),
         })
@@ -133,7 +133,7 @@ def create_profile_router(templates):
             raise HTTPException(400, 'Некорректный размер запроса.') from None
         profile = await run_in_threadpool(_load, pacemaker_id, with_results=False)
         async with request.form(max_files=1, max_fields=160, max_part_size=64_000) as form:
-            values, complete_contacts = read_profile_form(form, profile, is_admin=account.is_admin)
+            values, complete_contacts = read_profile_form(form, profile)
             try:
                 if not complete_contacts:
                     raise ValueError('Некорректные поля контактов. Обновите форму.')

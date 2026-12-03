@@ -1,4 +1,5 @@
 {% from '_result_card.html' import result_card %}
+{% from '_achievement.html' import achievement_list %}
           {% for pacemaker in visible_pacemakers %}
             <article class="pacemaker-row">
               <header class="pacemaker-profile">
@@ -11,6 +12,7 @@
                   <h2><a class="pacemaker-name-link" href="/pacemakers/{{ pacemaker.id }}">{{ pacemaker.full_name }}</a></h2>
                   <span class="pacemaker-event-count" title="Количество выступлений за всю историю, включая разные дистанции одного соревнования">Выступлений: {{ pacemaker.performance_count }}</span>
                   {% if pacemaker.rank is not none %}<span class="pacemaker-rank">Место <strong>{{ pacemaker.rank }}</strong></span>{% endif %}
+                  {{ achievement_list(pacemaker.achievements) }}
                 </div>
               </header>
 

@@ -811,7 +811,7 @@ tbody tr:hover { background: var(--surface-subtle); }
   transform: translateY(-70%) rotate(45deg);
 }
 
-.registry-filter select, .events-controls select {
+.registry-filter-select > select {
   width: 100%;
   height: 2.85rem;
   padding: 0.65rem 3rem 0.65rem 0.85rem;
@@ -827,7 +827,7 @@ tbody tr:hover { background: var(--surface-subtle); }
   -webkit-appearance: none;
 }
 
-.registry-filter select:focus-visible, .events-controls select:focus-visible {
+.registry-filter-select > select:focus-visible {
   outline: 0.2rem solid var(--focus);
   outline-offset: 0.15rem;
 }
@@ -896,6 +896,17 @@ tbody tr:hover { background: var(--surface-subtle); }
   padding: 1.15rem;
   border-bottom: 1px solid var(--line);
 }
+
+.achievement-list { position: relative; display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; margin: 0; padding: 0; }
+.achievement-icon { display: inline-block; vertical-align: middle; width: 2rem; height: 2rem; overflow: hidden; border: 1px solid var(--line); border-radius: .55rem; background: #fff; }
+.achievement-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.achievement-icon--school img { width: 145%; height: 145%; max-width: none; transform: translate(-15.52%, -15.52%); }
+.achievement-badge { border-radius: .55rem; cursor: help; }
+.achievement-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.achievement-tooltip { position: absolute; bottom: calc(100% + .35rem); left: 0; z-index: 5; width: max-content; max-width: min(17rem, 68vw); padding: .5rem .65rem; border-radius: .6rem; background: var(--ink); color: #fff; font-size: .75rem; line-height: 1.4; box-shadow: 0 .3rem 1rem var(--shadow); visibility: hidden; pointer-events: none; }
+.achievement-badge:hover .achievement-tooltip, .achievement-badge:focus-visible .achievement-tooltip { visibility: visible; }
+.pacemaker-profile .achievement-list { margin-top: .35rem; gap: .25rem; }
+.pacemaker-profile .achievement-icon { width: 1.375rem; height: 1.375rem; border-radius: .4rem; }
 
 .pacemaker-row:last-child {
   border-bottom: 0;

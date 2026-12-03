@@ -34,6 +34,7 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
     sections = {
         'registry-purpose': 'Назначение реестра',
         'rating-formulas': 'Оценки и рейтинг',
+        'achievements': 'Достижения пейсмейкеров',
         'add-event': 'Добавление соревнования',
         'link-profile': 'Вход и привязка профиля',
         'tips': 'Чаевые через CloudTips',

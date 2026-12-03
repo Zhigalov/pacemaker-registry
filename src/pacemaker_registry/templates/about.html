@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_achievement.html' import achievement_icon %}
 {% block title %}О проекте — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('about.css') }}">
@@ -98,6 +99,17 @@
       </section>
     </div>
     <p class="about-note">В примерах учёт отсечек выключен. Для сравнения серий использована одна дистанция и цель — марафон за 3:00:00. Значения округлены до тысячных.</p>
+  {% endcall %}
+
+  {% call about_section('achievements', 'Достижения пейсмейкеров') %}
+    <p>Значки видны в профиле и рядом с именем в общем рейтинге. Автоматические достижения учитывают опубликованные финиши за всю историю. Каждая дистанция считается отдельно, даже на одном соревновании.</p>
+    <dl class="about-achievements">
+      {% for code, achievement in achievement_types.items() %}
+      <dt>{{ achievement_icon(code, achievement) }} <strong>{{ achievement.title }}</strong></dt>
+      <dd>{{ achievement.description }}</dd>
+      {% endfor %}
+    </dl>
+    <p>Выдать или снять значок вручную может администратор.</p>
   {% endcall %}
 
   {% call about_section('add-event', 'Добавление соревнования') %}

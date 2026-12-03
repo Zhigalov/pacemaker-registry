@@ -9,6 +9,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
 
+from pacemaker_registry.achievements import resolve_achievements
 from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_SUB_MINUTE, RaceResult, ResultImportError
 
 
@@ -173,6 +174,7 @@ def check_database() -> None:
 def get_pacemaker_profile(pacemaker_id: int, *,
                           with_results: bool = True,
                           include_rank: bool = False) -> PacemakerProfile | None:
+    """Load public results and earned badges, or stored settings for the profile editor."""
     with connect_database() as connection:
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         rows = _read_rows(connection,
@@ -197,7 +199,12 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         recent_results = [result for result in results if not result.event.is_outdated]
         if include_rank and recent_results:
             rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
-    return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=tuple(row['achievements']),
+    achievements = tuple(row['achievements'])
+    if with_results:
+        achievements = resolve_achievements(achievements, (
+            (result.ideal_finish_time or result.target_time, result.chip_time) for result in results
+        ))
+    return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=achievements,
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
                             rating=pacemaker_rating(recent_results), rank=rank)
@@ -270,6 +277,20 @@ def _load_ranked_pacemakers(connection, *, events=None) -> tuple[RegistryPacemak
     return tuple(replace(pacer, rank=rank) for rank, pacer in enumerate(_sort_pacemakers(pacemakers), 1))
 
 
+def _registry_achievements(connection, pacemaker_ids):
+    if not pacemaker_ids:
+        return {}
+    rows = connection.execute(
+        """SELECT p.id, p.achievements, ARRAY(
+               SELECT ARRAY[COALESCE(rr.ideal_finish_time, rr.target_time), rr.chip_time]
+               FROM race_results rr JOIN events e ON e.id = rr.event_id
+               WHERE rr.pacemaker_id = p.id AND e.status = 'available'
+           )
+           FROM pacemakers p WHERE p.id = ANY(%s)""", (pacemaker_ids,),
+    )
+    return {pid: resolve_achievements(settings, finishes) for pid, settings, finishes in rows}
+
+
 def load_registry(
     event_id: int | None = None,
     min_events: int = 1,
@@ -319,29 +340,31 @@ def load_registry(
             matching_pacers = name_matches if matching_pacers is None else matching_pacers & name_matches
         ranked = _load_ranked_pacemakers(connection, events=events_by_id)
 
-    distances = tuple(format(distance.normalize(), 'f') for distance in sorted({
-        result.distance for pacer in ranked for result in pacer.results
-    }))
-    pacemakers = []
-    matching_event_ids = set()
-    result_count = 0
-    for pacer in ranked:
-        if pacer.performance_count < min_events or (matching_pacers is not None and pacer.id not in matching_pacers):
-            continue
-        performances = tuple(result for result in pacer.results
-                             if (selected_event_id is None or result.event.id == selected_event_id)
-                             and (not distance_km or result.distance == distance_km))
-        if performances:
-            pacemakers.append(replace(pacer, results=performances))
-            matching_event_ids.update(result.event.id for result in performances)
-            result_count += len(performances)
-    count = len(pacemakers)
-    page_count = max(1, (count + page_size - 1) // page_size)
-    if page is not None:
-        page = min(max(1, page), page_count)
-        pacemakers = pacemakers[(page - 1) * page_size:page * page_size]
+        distances = tuple(format(distance.normalize(), 'f') for distance in sorted({
+            result.distance for pacer in ranked for result in pacer.results
+        }))
+        pacemakers = []
+        matching_event_ids = set()
+        result_count = 0
+        for pacer in ranked:
+            if pacer.performance_count < min_events or (matching_pacers is not None and pacer.id not in matching_pacers):
+                continue
+            performances = tuple(result for result in pacer.results
+                                 if (selected_event_id is None or result.event.id == selected_event_id)
+                                 and (not distance_km or result.distance == distance_km))
+            if performances:
+                pacemakers.append(replace(pacer, results=performances))
+                matching_event_ids.update(result.event.id for result in performances)
+                result_count += len(performances)
+        count = len(pacemakers)
+        page_count = max(1, (count + page_size - 1) // page_size)
+        if page is not None:
+            page = min(max(1, page), page_count)
+            pacemakers = pacemakers[(page - 1) * page_size:page * page_size]
+        achievements = _registry_achievements(connection, [pacer.id for pacer in pacemakers])
     return Registry(
-        pacemakers=tuple(replace(pacer, results=tuple(result.card() for result in pacer.results))
+        pacemakers=tuple(replace(pacer, results=tuple(result.card() for result in pacer.results),
+                                 achievements=achievements[pacer.id])
                          for pacer in pacemakers),
         event_count=len(matching_event_ids), result_count=result_count,
         events=events, selected_event_id=selected_event_id, min_events=min_events,

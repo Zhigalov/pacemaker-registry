@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from '_result_card.html' import result_card %}
-{% from '_achievement.html' import achievement_badge %}
+{% from '_achievement.html' import achievement_list %}
 {% block title %}{{ profile.full_name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('profiles.css') }}">
@@ -19,11 +19,7 @@
   <div class="profile-identity">
     <div class="profile-name-row">
       <h1 id="profile-name">{{ profile.full_name }}</h1>
-      {% if profile.achievements %}<ul class="profile-achievements" aria-label="Достижения">
-        {% for code in profile.achievements %}{% if code in achievement_types %}
-          <li>{{ achievement_badge(code, achievement_types[code], true) }}</li>
-        {% endif %}{% endfor %}
-      </ul>{% endif %}
+      {{ achievement_list(profile.achievements) }}
     </div>
     {% if profile.rank is not none or profile.city or profile.club %}
     <div class="profile-identity-meta">

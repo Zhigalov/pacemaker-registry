@@ -902,7 +902,8 @@ def test_admin_role_management_and_protected_achievement(database, monkeypatch):
         path = f'/pacemakers/{profile_id}/edit'
         edit = client.get(path)
         assert edit.status_code == 200 and 'name="achievements"' not in edit.text
-        assert client.post(path, data={'profile_version': 0, 'about': 'О себе'}, headers=headers).status_code == 303
+        assert client.post(path, data={'profile_version': 0, 'about': 'О себе',
+            'achievements': ['-exact_finish', 'finishes_50']}, headers=headers).status_code == 303
         assert db.get_pacemaker_profile(profile_id).achievements == ('pshp_graduate',)
         assert client.post('/admin/roles', data={'account_id': owner_id, 'make_admin': 'true'}, headers=headers).status_code == 403
         client.cookies.set(auth.SESSION_COOKIE, admin_token)
@@ -910,11 +911,73 @@ def test_admin_role_management_and_protected_achievement(database, monkeypatch):
         assert client.post('/admin/roles', data={'account_id': admin_id, 'make_admin': 'false'}, headers=headers).status_code == 409
         assert client.post('/admin/roles', data={'account_id': owner_id, 'event_id': event_id}, headers=headers).status_code == 303
         assert db.get_event(event_id).captain_account_id == owner_id
-        assert client.post(path, data={'profile_version': 1}, headers=headers).status_code == 303
-        assert db.get_pacemaker_profile(profile_id).achievements == ()
+        assert client.post(path, data={'profile_version': 1,
+            'achievements': ['finishes_50', '-exact_finish']}, headers=headers).status_code == 303
+        assert db.get_pacemaker_profile(profile_id).achievements == ('finishes_50',)
+        assert db.get_pacemaker_profile(profile_id, with_results=False).achievements == ('finishes_50', '-exact_finish')
         assert client.post('/admin/roles', data={'account_id': owner_id, 'make_admin': 'true'}, headers=headers).status_code == 303
         client.cookies.set(auth.SESSION_COOKIE, owner_token)
         assert client.get('/admin/roles').status_code == 200
+
+
+def test_achievements_follow_published_history_and_admin_overrides(database):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+    from pacemaker_registry.moderation import _decide
+
+    migrate.migrate()
+    old_date = date.today() - timedelta(days=500)
+    for index in range(4):
+        assert save_published_result(sample(
+            source_event_id=f'start-{index}', held_on=old_date if index < 3 else None
+        ), '00:50')
+    pacer, = db.load_registry().pacemakers
+    assert not pacer.achievements
+    assert len(pacer.results) == 1
+
+    with database() as connection:
+        captain_id, = connection.execute(
+            "INSERT INTO accounts (yandex_user_id) VALUES ('201') RETURNING id"
+        ).fetchone()
+        admin_id, = connection.execute(
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('202', true) RETURNING id"
+        ).fetchone()
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    exact = sample(source_event_id='exact', chip_time='50:07.9')
+    draft = db.save_race_result(exact, '00:50', captain).event
+    result, = db.get_event_results(draft)
+    assert db.update_result_target_time(result.id, '00:50', '00:50', ideal_finish_time='00:50:07')
+    assert not db.get_pacemaker_profile(pacer.id).achievements
+    submitted, request_id = db.save_event_draft(draft.id, captain, 'round',
+        action='submit', config=None, pace_config=None, splits_enabled=False,
+        held_on=None, city=None, body='Список команды')
+    assert submitted
+    assert not db.load_registry().pacemakers[0].achievements
+    assert _decide(request_id, admin_id, True, None)
+    assert db.get_pacemaker_profile(pacer.id).achievements == ('exact_finish', 'finishes_5')
+    assert not db.save_race_result(exact, '00:50', captain, event_id=draft.id).created
+
+    expected = ['exact_finish', 'finishes_5']
+    for count in range(6, 51):
+        assert save_published_result(sample(source_event_id=draft.source_event_id), '00:50')
+        if count in (10, 20, 50):
+            expected.append(f'finishes_{count}')
+        if count in (9, 10, 19, 20, 49, 50):
+            assert db.load_registry(event_id=draft.id, page=1).pacemakers[0].achievements == tuple(expected)
+
+    assert db.save_pacemaker_profile(pacer.id, 0, '', [], ['pshp_graduate', '-exact_finish'], None)
+    expected = ('pshp_graduate', 'finishes_5', 'finishes_10', 'finishes_20', 'finishes_50')
+    assert db.get_pacemaker_profile(pacer.id).achievements == expected
+    assert db.load_registry(event_id=draft.id).pacemakers[0].achievements == expected
+
+    with TestClient(app, follow_redirects=False) as client:
+        for path in ('/', '/?fragment=true', f'/pacemakers/{pacer.id}'):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert tuple(re.findall(r'data-achievement="([^"]+)"', response.text)) == expected
+        about = client.get('/about')
+        assert about.status_code == 200
+        assert 'id="achievements"' in about.text and 'Секунда в секунду' in about.text
 
 
 def test_shared_scores_pagination_and_profile_rating(database, monkeypatch):

@@ -77,6 +77,7 @@ class RegistryPacemaker:
     total_result_count: int = 0
     avatar_key: str | None = None
     rank: int | None = None
+    achievements: tuple[str, ...] = ()
 
     @property
     def performance_count(self) -> int:

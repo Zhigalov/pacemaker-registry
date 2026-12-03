@@ -1,6 +1,19 @@
-{% macro achievement_badge(code, achievement, focusable=false) -%}
-<span class="achievement-badge"{% if focusable %} tabindex="0" aria-label="{{ achievement.title }}"{% endif %}>
-  <span class="achievement-image-window"><img src="{{ achievement.image }}" alt="{{ achievement.title }}" width="64" height="64"></span>
-  <span class="achievement-tooltip" id="achievement-{{ code }}" role="tooltip">{{ achievement.title }}</span>
+{% macro achievement_icon(code, achievement) -%}
+<span class="achievement-icon{% if code == 'pshp_graduate' %} achievement-icon--school{% endif %}">
+  <img src="{{ asset_url(achievement.image) }}" alt="" width="32" height="32" loading="lazy">
 </span>
+{%- endmacro %}
+
+{% macro achievement_list(codes) -%}
+{% if codes %}
+<ul class="achievement-list" aria-label="Достижения">
+  {% for code in codes if code in achievement_types %}
+  {% set achievement = achievement_types[code] %}
+  <li class="achievement-badge" data-achievement="{{ code }}" tabindex="0" aria-label="{{ achievement.title }}">
+    {{ achievement_icon(code, achievement) }}
+    <span class="achievement-tooltip" aria-hidden="true">{{ achievement.title }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
 {%- endmacro %}

@@ -4,6 +4,7 @@ from datetime import date
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
+from pacemaker_registry.achievements import ACHIEVEMENT_SETTINGS
 
 CONTACT_TYPES = {
     'telegram': ('Telegram', '@username или https://t.me/username'),
@@ -16,10 +17,6 @@ CONTACT_TYPES = {
     'strava': ('Strava', 'ID, ник или ссылка на профиль'),
     'other': ('Другое', 'Ссылка или текст'),
 }
-ACHIEVEMENTS = {'pshp_graduate': {
-    'title': 'Выпускник Первой школы пейсмейкеров',
-    'image': '/static/first-pacers-school.jpg',
-}}
 CONTACT_PREFIXES = {
     'strava': 'https://www.strava.com/athletes/',
     'telegram': 'https://t.me/', 'instagram': 'https://instagram.com/',
@@ -288,13 +285,19 @@ class ProfileEdit:
         clean['profile_version'] = int(values['profile_version'])
         clean['contacts'] = normalize_contacts(values['contacts'])
         if is_admin:
-            if any(code not in ACHIEVEMENTS for code in clean['achievements']):
+            settings = clean['achievements']
+            if any(code not in ACHIEVEMENT_SETTINGS for code in settings):
                 raise ValueError('Неизвестное достижение. Обновите форму.')
-            clean['achievements'] += [code for code in profile.achievements if code not in ACHIEVEMENTS]
+            if len({code.removeprefix('-') for code in settings}) != len(settings):
+                raise ValueError('Выберите одно действие для каждого достижения.')
+            clean['achievements'] = settings + [code for code in profile.achievements
+                                               if code not in ACHIEVEMENT_SETTINGS]
+        else:
+            clean['achievements'] = list(profile.achievements)
         return cls(**clean)
 
 
-def read_profile_form(form, profile, *, is_admin):
+def read_profile_form(form, profile):
     """Keep original input for error responses, before normalization."""
     types, labels, contacts = (form.getlist(name) for name in ('contact_type', 'contact_label', 'contact_value'))
     values = {name: str(form.get(name, getattr(profile, name) or '')).strip()
@@ -306,8 +309,7 @@ def read_profile_form(form, profile, *, is_admin):
         preferred_distances=form.getlist('preferred_distances'),
         contacts=[{'type': str(kind), 'label': str(label), 'value': str(value)}
                   for kind, label, value in zip(types, labels, contacts)],
-        achievements=(list(dict.fromkeys(str(c) for c in form.getlist('achievements')))
-                      if is_admin else list(profile.achievements)),
+        achievements=list(dict.fromkeys(str(code) for code in form.getlist('achievements') if code)),
         profile_version=str(form.get('profile_version', '')),
     )
     return values, len(types) == len(labels) == len(contacts)

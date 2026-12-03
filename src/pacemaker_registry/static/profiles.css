@@ -6,17 +6,10 @@
 .profile-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .profile-avatar img[hidden] { display: none; }
 .profile-identity h1, .profile-edit-heading h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.035em; line-height: 1.2; overflow-wrap: anywhere; }
-.profile-achievements li { display: block; }
-.achievement-badge { position: relative; display: inline-flex; width: 3.25rem; height: 3.25rem; border: 1px solid var(--line); border-radius: .75rem; background: #fff; vertical-align: middle; cursor: help; }
-.achievement-image-window { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
-.achievement-image-window img { display: block; width: 145%; height: 145%; max-width: none; object-fit: contain; transform: translate(-15.52%, -15.52%); }
-.achievement-tooltip { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 5; width: max-content; max-width: min(17rem, 72vw); padding: .55rem .7rem; border-radius: .6rem; background: var(--ink); color: #fff; font-size: .75rem; font-weight: 450; line-height: 1.4; box-shadow: 0 .3rem 1rem var(--shadow); opacity: 0; visibility: hidden; pointer-events: none; }
-.achievement-badge:hover .achievement-tooltip, .achievement-badge:focus-visible .achievement-tooltip, .achievement-choice:focus-within .achievement-tooltip { visibility: visible; opacity: 1; }
-.achievement-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.profile-achievement-choices { display: flex; flex-wrap: wrap; gap: 1rem; }
-.achievement-choice { padding: .6rem; border: 1px solid var(--line); border-radius: .85rem; cursor: pointer; }
-.achievement-choice:has(input:checked) { background: var(--accent-soft); border-color: var(--accent-border); }
-.achievement-choice .achievement-badge { cursor: inherit; }
+.profile-achievement-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+.achievement-choice { display: grid; grid-template-rows: 1fr auto; gap: .55rem; padding: .65rem; border: 1px solid var(--line); border-radius: .85rem; }
+.achievement-choice > span:first-child { display: flex; align-items: center; gap: .55rem; }
+.achievement-choice .achievement-icon { flex-shrink: 0; }
 .profile-contacts li { min-width: 0; }
 .profile-contacts li + li { border-top: 1px solid var(--line); }
 .profile-contact { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; gap: .8rem; padding: .7rem .2rem; color: var(--ink); text-decoration: none; border-radius: .4rem; }
@@ -80,8 +73,6 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
 .profile-location { color: var(--muted); }
 .profile-preferred-distances { margin: 0; color: var(--muted); font-size: .85rem; }
 .profile-public-link { color: var(--accent); font-size: .8rem; overflow-wrap: anywhere; text-underline-offset: .18em; }
-.profile-achievements { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: 0; padding: 0; }
-.profile-achievements .achievement-badge { width: 2rem; height: 2rem; border-radius: .55rem; }
 .profile-edit-link { border-color: var(--line); color: var(--accent); background: var(--surface-subtle); }
 .profile-edit-link:hover { background: var(--accent-soft); }
 .profile-information { display: grid; grid-template-columns: minmax(0, 1fr) 18.5rem; align-items: start; gap: 1rem; margin-top: 1rem; }
@@ -130,6 +121,7 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
   .profile-record-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 35rem) {
+  .profile-name-row .achievement-icon { width: 1.625rem; height: 1.625rem; }
   .profile-photo-controls { grid-template-columns: 1fr; }
   .profile-contact-fields, .profile-details-fields .profile-two-columns { grid-template-columns: 1fr; }
   .profile-form-section, .profile-panel { padding: 1rem; }
@@ -142,8 +134,6 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
   .profile-record-edit-row .record-source { grid-column: 2 / -1; }
 }
 
-.profile-identity .achievement-badge { position: static; }
-.profile-identity .achievement-tooltip { left: 0; right: auto; max-width: 100%; }
 .profile-form [data-photo-error][hidden] { display: none; }
 
 
