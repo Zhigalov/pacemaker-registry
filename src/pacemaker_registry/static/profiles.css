@@ -172,7 +172,8 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
 .review-summary { margin: .25rem 0 .75rem; color: var(--muted); }
 .review-summary strong, .review-heading strong { color: var(--accent); }
 .review-list { margin: 0 0 1rem; padding: 0; list-style: none; }
-.review-list li { padding: .7rem 0; border-bottom: 1px solid var(--line); }
+.review-list li { padding: .7rem 0; border-bottom: 1px solid var(--line); scroll-margin-top: 1rem; }
+.review-list li:target { outline: 2px solid var(--accent-border); outline-offset: .25rem; border-radius: .25rem; }
 .review-heading { display: flex; justify-content: space-between; gap: .6rem; font-size: .9rem; }
 .review-heading span, .review-list p { overflow-wrap: anywhere; }
 .review-heading strong { white-space: nowrap; }

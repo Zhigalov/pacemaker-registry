@@ -9,13 +9,27 @@ from fastapi.responses import RedirectResponse
 from psycopg import Error as PsycopgError
 from psycopg.rows import dict_row
 
-from pacemaker_registry import auth, db
+from pacemaker_registry import auth, db, support
 from pacemaker_registry.avatars import yandex_avatar_url
 
 router = APIRouter()
 GUEST_COOKIE = '__Host-pacers-review'
 GUEST_MAX_AGE = 365 * 24 * 60 * 60
 MAX_DB_ID = 2**63 - 1
+
+
+def _review_anchor(author_id, event_id):
+    key = f'{author_id}:{event_id or 0}'.encode('ascii')
+    return 'review-' + sha256(key).hexdigest()[:20]
+
+
+def _notify_comment(pacemaker_id, event_id, author_id, comment):
+    anchor = _review_anchor(author_id, event_id)
+    support.send_telegram_notification(
+        'Комментарий к отзыву пейсмейкера\n\n' + comment,
+        f'https://pacersreg.ru/pacemakers/{pacemaker_id}#{anchor}',
+        button_text='Открыть комментарий',
+    )
 
 
 def list_reviews(pacemaker_id: int) -> list[dict]:
@@ -33,6 +47,8 @@ def list_reviews(pacemaker_id: int) -> list[dict]:
         first_name = row.pop('yandex_first_name')
         last_name = row.pop('yandex_last_name')
         avatar_id = row.pop('yandex_avatar_id')
+        if row['account_id'] is not None:
+            row['anchor'] = _review_anchor(row['account_id'], row['event_id'])
         if row['comment']:
             names = [name for name in (first_name, last_name) if name]
             row['author_name'] = ' '.join(names) or 'Пользователь Яндекса'
@@ -41,33 +57,44 @@ def list_reviews(pacemaker_id: int) -> list[dict]:
     return rows
 
 
+def _write_comment(connection, pacemaker_id, event_id, author_key, comment):
+    connection.execute(
+        """UPDATE pacemaker_reviews SET comment = %s
+           WHERE pacemaker_id = %s AND event_id IS NOT DISTINCT FROM %s AND author_key = %s""",
+        (comment, pacemaker_id, event_id, author_key),
+    )
+
+
 def _save_review(pacemaker_id, event_id, token, account_id, score, comment):
+    """Return whether text changed, or None if the profile or competition is unavailable."""
     guest = 'guest:' + sha256(token.encode('ascii')).hexdigest()
     author_key = f'account:{account_id}' if account_id is not None else guest
     with db.connect_database() as connection:
         row = connection.execute(f"""
-            INSERT INTO pacemaker_reviews (pacemaker_id, event_id, author_key, account_id, score, comment)
-            SELECT %s, %s, %s, %s, %s, %s
+            INSERT INTO pacemaker_reviews (pacemaker_id, event_id, author_key, account_id, score)
+            SELECT %s, %s, %s, %s, %s
             FROM pacemakers p
             WHERE p.id = %s AND {db.PUBLIC_PACEMAKER} AND (%s::bigint IS NULL OR EXISTS (
                 SELECT 1 FROM race_results rr JOIN events e ON e.id = rr.event_id
                 WHERE rr.pacemaker_id = p.id AND rr.event_id = %s AND e.status = 'available'
             ))
             ON CONFLICT (pacemaker_id, event_id, author_key) DO UPDATE
-            SET score = EXCLUDED.score,
-                comment = COALESCE(EXCLUDED.comment, pacemaker_reviews.comment),
-                updated_at = now()
-            RETURNING pacemaker_id
-        """, (pacemaker_id, event_id, author_key, account_id, score, comment,
+            SET score = EXCLUDED.score, updated_at = now()
+            RETURNING comment
+        """, (pacemaker_id, event_id, author_key, account_id, score,
               pacemaker_id, event_id, event_id)).fetchone()
         if row is None:
-            return False
+            return None
+        # The upsert holds the row lock, so repeated submissions cannot both publish the same text.
+        changed = comment is not None and row[0] != comment
+        if changed:
+            _write_comment(connection, pacemaker_id, event_id, author_key, comment)
         if account_id is not None:
             connection.execute("""
                 DELETE FROM pacemaker_reviews
                 WHERE pacemaker_id = %s AND event_id IS NOT DISTINCT FROM %s AND author_key = %s
             """, (pacemaker_id, event_id, guest))
-    return True
+    return changed
 
 
 @router.post('/pacemakers/{pacemaker_id}/reviews')
@@ -91,13 +118,17 @@ def save_review(
     new_token = not auth.TOKEN_PATTERN.fullmatch(token)
     if new_token:
         token = token_urlsafe(32)
+    competition_id = event_id or None
+    author_id = account.id if account else None
     try:
-        saved = _save_review(pacemaker_id, event_id or None, token, account.id if account else None, score, comment or None)
+        changed = _save_review(pacemaker_id, competition_id, token, author_id, score, comment or None)
     except (PsycopgError, RuntimeError):
         raise HTTPException(503, 'Не удалось сохранить отзыв. Попробуйте позже.') from None
-    if not saved:
+    if changed is None:
         message = 'У пейсмейкера нет выступления на этом соревновании.' if event_id else 'Пейсмейкер не найден.'
         raise HTTPException(404, message)
+    if changed:
+        _notify_comment(pacemaker_id, competition_id, author_id, comment)
     location = f'/pacemakers/{pacemaker_id}?review_saved=true'
     response = RedirectResponse(location + '#reviews', status_code=303, headers={'Cache-Control': 'no-store'})
     if new_token and account is None:
@@ -108,17 +139,25 @@ def save_review(
 def _update_comment(pacemaker_id, event_id, author_id, comment):
     if not 0 < pacemaker_id <= MAX_DB_ID:
         raise HTTPException(404, 'Пейсмейкер не найден.')
+    event_id = event_id or None
+    author_key = f'account:{author_id}'
     try:
         with db.connect_database() as connection:
-            updated = connection.execute("""
-                UPDATE pacemaker_reviews SET comment = %s
+            previous = connection.execute("""
+                SELECT comment FROM pacemaker_reviews
                 WHERE pacemaker_id = %s AND event_id IS NOT DISTINCT FROM %s
                     AND author_key = %s AND comment IS NOT NULL
-            """, (comment, pacemaker_id, event_id or None, f'account:{author_id}')).rowcount
+                FOR UPDATE
+            """, (pacemaker_id, event_id, author_key)).fetchone()
+            if previous is None:
+                raise HTTPException(404, 'Комментарий не найден.')
+            changed = previous[0] != comment
+            if changed:
+                _write_comment(connection, pacemaker_id, event_id, author_key, comment)
     except (PsycopgError, RuntimeError):
         raise HTTPException(503, 'Не удалось обновить комментарий. Попробуйте позже.') from None
-    if not updated:
-        raise HTTPException(404, 'Комментарий не найден.')
+    if changed and comment is not None:
+        _notify_comment(pacemaker_id, event_id, author_id, comment)
     notice = 'comment_removed' if comment is None else 'comment_edited'
     location = f'/pacemakers/{pacemaker_id}?{notice}=true'
     return RedirectResponse(location + '#reviews', status_code=303, headers={'Cache-Control': 'no-store'})

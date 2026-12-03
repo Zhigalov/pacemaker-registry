@@ -10,7 +10,7 @@
       <p class="review-summary"><strong>{{ '%.1f'|format(review_average)|replace('.', ',') }} из 5</strong> · Оценок: {{ reviews|length }}</p>
       <ul class="review-list">
       {% for review in reviews %}
-        <li>
+        <li{% if review.anchor %} id="{{ review.anchor }}"{% endif %}>
           <div class="review-heading"><span>{{ review.event_name or "Без соревнования" }}</span><strong>{{ review.score }} из 5</strong></div>
           {% if review.comment %}
             {% set own_comment = signed_in_account and signed_in_account.id == review.account_id %}

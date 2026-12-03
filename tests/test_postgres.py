@@ -1151,8 +1151,13 @@ def test_registry_ignores_legacy_formula_and_keeps_pagination(database):
 
 
 def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(database, monkeypatch):
+    from unittest.mock import Mock
+    from urllib.parse import urlsplit
+
+    import httpx
     from fastapi.testclient import TestClient
 
+    from pacemaker_registry import support
     from pacemaker_registry.main import app
 
     migrate.migrate()
@@ -1173,6 +1178,9 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     account = None
     monkeypatch.setattr(auth, 'request_account', lambda request: account)
     monkeypatch.setattr(auth, 'oauth_settings', lambda: ('test-client', 'https://test'))
+    monkeypatch.setattr(support, '_telegram_settings', lambda: ('123:fake-token', '-100123', 'https://example.test'))
+    telegram = Mock(return_value=httpx.Response(200, json={'ok': True}))
+    monkeypatch.setattr(support.httpx, 'post', telegram)
     client = TestClient(app, base_url='https://test', follow_redirects=False)
     route = f'/pacemakers/{pacer.id}'
     origin = {'Origin': 'https://test'}
@@ -1190,15 +1198,30 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     assert submit(first, 4).status_code == 303
     assert submit(second, 5).status_code == 303
     assert 'Оценок: 2' in client.get(route).text
+    telegram.assert_not_called()
 
     account = auth.SignedInAccount(account_id, 'runner', None)
     assert submit(first, 5, 'Спасибо! <b>Ровный темп</b>').status_code == 303
+    telegram.assert_called_once()
+    payload = telegram.call_args.kwargs['json']
+    assert payload['chat_id'] == '-100123'
+    assert payload['text'].endswith('Спасибо! <b>Ровный темп</b>')
+    assert 'parse_mode' not in payload
+    button, = payload['reply_markup']['inline_keyboard'][0]
+    target = urlsplit(button['url'])
+    assert button['text'] == 'Открыть комментарий'
+    assert (target.scheme, target.netloc, target.path) == ('https', 'pacersreg.ru', route)
+    assert target.fragment.startswith('review-')
+    assert submit(first, 5, 'Спасибо! <b>Ровный темп</b>').status_code == 303
     assert submit(first, 4).status_code == 303
+    telegram.assert_called_once()
     account = None
     profile = client.get(route).raise_for_status().text
     assert 'Оценок: 2' in profile
     assert '4,5 из 5' in profile
     assert 'Спасибо! &lt;b&gt;Ровный темп&lt;/b&gt;' in profile
+    comment_row = profile.split(f'<li id="{target.fragment}">', 1)[1].split('</li>', 1)[0]
+    assert 'Спасибо! &lt;b&gt;Ровный темп&lt;/b&gt;' in comment_row
     assert profile.count('<strong>Анна Бегунова</strong>') == 1
     assert 'https://avatars.yandex.net/get-yapic/123/abc/' in profile
 
@@ -1206,11 +1229,17 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     assert submit(0, 2).status_code == 303
     assert 'Оценок: 3' in client.get(route).text
     account = auth.SignedInAccount(account_id, 'runner', None)
+    telegram.side_effect = httpx.ConnectTimeout('offline')
     assert submit(0, 4, 'Соревнования ещё нет в реестре').status_code == 303
+    assert telegram.call_count == 2
+    without_event = urlsplit(telegram.call_args.kwargs['json']['reply_markup']['inline_keyboard'][0][0]['url'])
+    assert without_event.fragment != target.fragment
+    telegram.side_effect = None
     page = client.get(route).text
     assert 'Оценок: 3' in page
     assert '<span>Без соревнования</span><strong>4 из 5</strong>' in page
     assert 'Соревнования ещё нет в реестре' in page
+    assert f'id="{without_event.fragment}"' in page
 
     delete_url = route + '/reviews/remove-comment?formula=median'
     delete_fields = {'author_id': account_id, 'event_id': 0}
@@ -1220,6 +1249,12 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     assert client.post(edit_url, headers=origin, data=dict(edit_fields, comment='  ')).status_code == 422
     edited = client.post(edit_url, headers=origin, data=edit_fields)
     assert edited.status_code == 303
+    assert telegram.call_count == 3
+    updated = telegram.call_args.kwargs['json']
+    assert updated['text'].endswith('Уточнила отзыв')
+    assert updated['reply_markup']['inline_keyboard'][0][0]['url'] == button['url']
+    assert client.post(edit_url, headers=origin, data=edit_fields).status_code == 303
+    assert telegram.call_count == 3
     page = client.get(edited.headers['location']).text
     assert 'Комментарий обновлён' in page and 'Уточнила отзыв' in page
     assert 'Спасибо! &lt;b&gt;Ровный темп&lt;/b&gt;' not in page
@@ -1248,6 +1283,8 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     assert '<span>Без соревнования</span><strong>4 из 5</strong>' in page
     assert 'Оценок: 3' in page
     assert page.count('Удалить комментарий') == 1
+    assert f'id="{without_event.fragment}"' in page
+    assert telegram.call_count == 3
 
     account = auth.SignedInAccount(account_id, 'runner', None)
     deleted = client.post(delete_url, headers=origin, data=dict(delete_fields, event_id=first))

@@ -101,11 +101,31 @@ def _telegram_settings():
     return None
 
 
-def _notify(request_id, *, moderation=False):
+def send_telegram_notification(text, url, *, button_text='Открыть в реестре'):
     settings = _telegram_settings()
     if settings is None:
         return False
     token, chat_id, origin = settings
+    try:
+        response = httpx.post(
+            f'{origin}/bot{token}/sendMessage',
+            json={
+                'chat_id': chat_id,
+                'text': text,
+                'link_preview_options': {'is_disabled': True},
+                'reply_markup': {'inline_keyboard': [[{'text': button_text, 'url': url}]]},
+            },
+            timeout=3,
+        )
+        return response.is_success and response.json().get('ok') is True
+    except (httpx.HTTPError, ValueError, AttributeError, RuntimeError):
+        # Exceptions from the transport may contain the bot token.
+        return False
+
+
+def _notify(request_id, *, moderation=False):
+    if _telegram_settings() is None:
+        return False
     table = 'event_moderation' if moderation else 'support_requests'
     images_table = 'event_moderation_images' if moderation else 'support_images'
     active = 'AND r.withdrawn_at IS NULL' if moderation else ''
@@ -130,21 +150,10 @@ def _notify(request_id, *, moderation=False):
                                    for label, text in (('Состав команды', body),
                                                        ('Установка по финишу', finish_guidance)) if text)
             text = '\n\n'.join(part for part in (f'{message} №{request_id}', body, f'Фотографий: {image_count}') if part)
-            response = httpx.post(
-                f'{origin}/bot{token}/sendMessage',
-                json={
-                    'chat_id': chat_id,
-                    'text': text,
-                    'link_preview_options': {'is_disabled': True},
-                    'reply_markup': {'inline_keyboard': [[{'text': 'Открыть в реестре', 'url': url}]]},
-                },
-                timeout=3,
-            )
-            if not response.is_success or response.json().get('ok') is not True:
+            if not send_telegram_notification(text, url):
                 return False
             conn.execute(f'UPDATE {table} SET telegram_sent_at = now() WHERE id = %s', (request_id,))
-    except (httpx.HTTPError, ValueError, AttributeError, PsycopgError, RuntimeError):
-        # The inquiry is already committed. HTTP exceptions may contain the bot token.
+    except (PsycopgError, RuntimeError):
         return False
     return True
 
