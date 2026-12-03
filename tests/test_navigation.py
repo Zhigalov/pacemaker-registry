@@ -37,8 +37,11 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
         assert f'<details id="{section}" class="rating-methodology">' in response.text
     assert 'href="/support">Открыть форму обращения' in response.text
     assert 'href="/about" aria-current="page"' in response.text
-    for heading in ('Оценка выступления', 'Детали расчёта', 'Опыт и качество',
+    for heading in ('По каким правилам строится рейтинг', 'Детали расчёта', 'Опыт и качество',
                     'Две десятки за финиш', 'Дистанция и заданный темп', 'Повторные промахи'):
         assert heading in response.text
     for finish in ('2:59:58', '2:59:47'):
         assert finish in response.text
+    for rule in ('достаточно попасть в финишные ворота', 'В большинстве соревнований учёт отсечек отключён',
+                 'оценка за темп даёт 40% итогового балла за выступление'):
+        assert rule in response.text
