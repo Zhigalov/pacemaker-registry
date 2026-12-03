@@ -959,6 +959,7 @@ def test_admin_role_management_and_protected_achievement(database, monkeypatch):
     headers = {'Origin': origin}
     admin_token = auth.create_session(auth.YandexIdentity('101', 'admin'), None)
     owner_token = auth.create_session(auth.YandexIdentity('102', 'owner'), None)
+    manual_badges = ['pshp_mentor', 'competition_captain']
     assert save_published_result(sample(), '00:50')
     with database() as connection:
         admin_id = connection.execute(
@@ -976,7 +977,7 @@ def test_admin_role_management_and_protected_achievement(database, monkeypatch):
         edit = client.get(path)
         assert edit.status_code == 200 and 'name="achievements"' not in edit.text
         assert client.post(path, data={'profile_version': 0, 'about': 'О себе',
-            'achievements': ['-exact_finish', 'finishes_50']}, headers=headers).status_code == 303
+            'achievements': ['-exact_finish', 'finishes_50', *manual_badges]}, headers=headers).status_code == 303
         assert db.get_pacemaker_profile(profile_id).achievements == ('pshp_graduate',)
         assert client.post('/admin/roles', data={'account_id': owner_id, 'make_admin': 'true'}, headers=headers).status_code == 403
         client.cookies.set(auth.SESSION_COOKIE, admin_token)
@@ -984,10 +985,18 @@ def test_admin_role_management_and_protected_achievement(database, monkeypatch):
         assert client.post('/admin/roles', data={'account_id': admin_id, 'make_admin': 'false'}, headers=headers).status_code == 409
         assert client.post('/admin/roles', data={'account_id': owner_id, 'event_id': event_id}, headers=headers).status_code == 303
         assert db.get_event(event_id).captain_account_id == owner_id
-        assert client.post(path, data={'profile_version': 1,
-            'achievements': ['finishes_50', '-exact_finish']}, headers=headers).status_code == 303
+        assert db.get_pacemaker_profile(profile_id).achievements == ('pshp_graduate',)
+        edit = client.get(path).text
+        assert all(f'<option value="{code}"' in edit for code in manual_badges)
+        settings = ['finishes_50', '-exact_finish', *manual_badges]
+        assert client.post(path, data={'profile_version': 1, 'achievements': settings}, headers=headers).status_code == 303
+        assert db.get_pacemaker_profile(profile_id).achievements == (*manual_badges, 'finishes_50')
+        assert db.get_pacemaker_profile(profile_id, with_results=False).achievements == tuple(settings)
+        for url in ('/', f'/pacemakers/{profile_id}'):
+            page = client.get(url).text
+            assert all(f'data-achievement="{code}"' in page for code in manual_badges)
+        assert client.post(path, data={'profile_version': 2, 'achievements': ['finishes_50']}, headers=headers).status_code == 303
         assert db.get_pacemaker_profile(profile_id).achievements == ('finishes_50',)
-        assert db.get_pacemaker_profile(profile_id, with_results=False).achievements == ('finishes_50', '-exact_finish')
         assert client.post('/admin/roles', data={'account_id': owner_id, 'make_admin': 'true'}, headers=headers).status_code == 303
         client.cookies.set(auth.SESSION_COOKIE, owner_token)
         assert client.get('/admin/roles').status_code == 200
