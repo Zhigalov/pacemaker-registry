@@ -11,6 +11,7 @@
       <ul class="review-list">
       {% for review in reviews %}
         <li{% if review.anchor %} id="{{ review.anchor }}"{% endif %}>
+          {% if review.legacy_anchor %}<span id="{{ review.legacy_anchor }}" class="visually-hidden review-legacy-anchor"></span>{% endif %}
           <div class="review-heading"><span>{{ review.event_name or "Без соревнования" }}</span><strong>{{ review.score }} из 5</strong></div>
           {% if review.comment %}
             {% set own_comment = signed_in_account and signed_in_account.id == review.account_id %}

@@ -74,6 +74,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0022_pacemaker_names.sql',
         '0023_pacemaker_redirects.sql',
         '0024_ideal_finish_time.sql',
+        '0025_event_distances.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -190,6 +191,103 @@ def test_event_metadata_backfill_and_added_date_fallback(database):
         assert 'Добавлено <time datetime="2026-11-02">02.11.2026</time>' in page.text
 
 
+def test_distance_migration_preserves_results_formulas_reviews_and_moderation(database, monkeypatch, tmp_path):
+    from decimal import Decimal
+
+    from fastapi.testclient import TestClient
+    from psycopg.types.json import Jsonb
+
+    from pacemaker_registry.main import app
+    from pacemaker_registry.moderation import _decide
+    from pacemaker_registry.reviews import _review_anchor, list_reviews
+
+    migrations = migrate.MIGRATIONS_DIR
+    for path in sorted(migrations.glob('*.sql'))[:-1]:
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', tmp_path)
+    migrate.migrate()
+
+    formula = EventRatingConfig(left_good=-18)
+    pace = PaceRatingConfig()
+    with database() as connection:
+        author, = connection.execute(
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('101', true) RETURNING id"
+        ).fetchone()
+        pacer, another = [row[0] for row in connection.execute(
+            "INSERT INTO pacemakers (last_name, first_name) VALUES ('Новый', 'Алексей'), ('Другой', 'Иван') RETURNING id"
+        )]
+        public, pending = [row[0] for row in connection.execute(
+            """INSERT INTO events (source_event_id, name, status, target_time_type, rating_config,
+                                   pace_rating_config, captain_account_id, splits_enabled, held_on, city)
+               VALUES ('public', 'Общий старт', 'available', 'round', %s, %s, %s, false, CURRENT_DATE, 'Казань'),
+                      ('pending', 'На проверке', 'pending_review', 'round', %s, %s, %s, false, CURRENT_DATE, 'Казань')
+               RETURNING id""",
+            (Jsonb(asdict(formula)), Jsonb(asdict(pace)), author, Jsonb(asdict(formula)), Jsonb(asdict(pace)), author),
+        )]
+        result_ids = []
+        for event_id in (public, pending):
+            for pid, distance, finish in ((pacer, '21.1', '50:00'), (another, '10', '52:00')):
+                result_id, = connection.execute(
+                    """INSERT INTO race_results (
+                           pacemaker_id, event_id, distance_km, chip_time, target_time, pace,
+                           source_participant_id, source_url, checkpoints
+                       ) VALUES (%s, %s, %s, %s, '00:50', '05:00', %s, 'https://example.test', '[]')
+                       RETURNING id""", (pid, event_id, distance, finish, uuid4()),
+                ).fetchone()
+                result_ids.append(result_id)
+        connection.execute(
+            """INSERT INTO pacemaker_reviews (pacemaker_id, event_id, account_id, author_key, score, comment)
+               VALUES (%s, %s, %s, %s, 5, 'Спасибо за темп!')""", (another, public, author, f'account:{author}'),
+        )
+        request_id, = connection.execute(
+            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login, body, finish_guidance)
+               VALUES (%s, %s, 'captain', 'Вся команда', 'Ровно') RETURNING id""", (pending, author),
+        ).fetchone()
+        connection.execute("INSERT INTO event_moderation_images VALUES (%s, 1, %s)", (request_id, b'image'))
+
+    monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
+    assert migrate.migrate() == ['0025_event_distances.sql']
+    assert migrate.migrate() == []
+    long, short = db.get_event(public), db.get_event_for_import(sample(source_event_id='public'))
+    assert long.name == 'Общий старт · 21,1 км' and short.name == 'Общий старт · 10 км'
+    assert short.id != long.id
+    assert (short.distance_km, long.distance_km) == (Decimal('10'), Decimal('21.1'))
+    for event in (long, short):
+        assert event.formula == formula and event.pace_formula == pace
+        assert not event.splits_enabled and event.city == 'Казань'
+        assert event.captain_account_id == author and event.held_on == long.held_on
+    assert [db.get_result_details(rid).event.id for rid in result_ids[:2]] == [long.id, short.id]
+    directory = {event.id: event for event in db.list_events()}
+    assert directory[long.id].team_rating > directory[short.id].team_rating
+    assert directory[long.id].participant_count == directory[short.id].participant_count == 1
+    assert db.load_registry(event_id=short.id).result_count == 1
+    assert db.save_event_rating(short.id, EventRatingConfig(left_good=-15))
+    assert db.get_event(long.id).formula == formula
+
+    review, = list_reviews(another)
+    original_anchor = _review_anchor(author, public, legacy=True)
+    assert review['event_id'] == short.id and review['score'] == 5
+    assert review['legacy_anchor'] == original_anchor
+    with TestClient(app) as client:
+        assert f'id="{original_anchor}"' in client.get(f'/pacemakers/{another}').text
+        page = client.get(f'/events/{public}').text
+        assert f'href="/events/{short.id}">10 км' in page
+        assert 'Общий старт · 21,1 км' in page
+
+    pending_short = db.get_event_for_import(sample(source_event_id='pending'))
+    assert pending_short.status == 'pending_review' and pending_short.id != pending
+    copied = db.get_latest_moderation(pending_short.id)
+    assert (copied['body'], copied['finish_guidance']) == ('Вся команда', 'Ровно')
+    with database() as connection:
+        assert connection.execute(
+            'SELECT image FROM event_moderation_images WHERE request_id = %s', (copied['id'],),
+        ).fetchone() == (b'image',)
+        assert connection.execute('SELECT count(*) FROM race_results').fetchone() == (4,)
+    assert _decide(copied['id'], author, True, None)
+    assert db.get_event(pending_short.id).is_public
+    assert db.get_event(pending).status == 'pending_review'
+
+
 def test_annual_ranking_and_outdated_events(database):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app
@@ -216,7 +314,7 @@ def test_annual_ranking_and_outdated_events(database):
 
     registry = db.load_registry()
     assert [p.full_name for p in registry.pacemakers] == ['Zebra Runner', 'Alpha Runner']
-    assert {event.name for event in registry.events} == {'Год назад', 'Новый без даты'}
+    assert {event.name for event in registry.events} == {'Год назад · 10 км', 'Новый без даты · 10 км'}
     assert registry.distances == ('10',)
     assert registry.result_count == 3
     _, alpha = registry.pacemakers
@@ -265,7 +363,7 @@ def test_duplicates_names_event_type_and_json_round_trip(database):
     registry = db.load_registry()
     assert len(registry.pacemakers) == registry.event_count == 1
     assert registry.result_count == 2
-    assert db.get_event_by_source('test-event').target_time_type == 'sub_minute'
+    assert db.get_event_for_import(sample()).target_time_type == 'sub_minute'
     event = registry.events[0]
     assert db.save_event_rating(event.id, EventRatingConfig(left_score=6))
     assert db.save_event_pace_rating(event.id, PaceRatingConfig(tolerance=2))
@@ -289,20 +387,24 @@ def test_event_team_rating_uses_each_result_and_current_event_settings(database)
     assert save_published_result(sample(source_event_id='other-event', chip_time='00:50:00'), '00:50')
 
     events = {event.id: event for event in db.list_events()}
-    team = next(event for event in events.values() if event.result_count == 3)
-    other = next(event for event in events.values() if event.result_count == 1)
+    team = next(event for event in events.values() if event.result_count == 2)
+    short = next(event for event in events.values() if event.distance_km == 5)
+    other = next(event for event in events.values() if event.source_event_id == 'other-event')
     results = [result for pacemaker in db.load_registry(event_id=team.id).pacemakers
                for result in pacemaker.results]
     assert len({result.rating for result in results}) > 1
     assert team.participant_count == 2
     assert other.participant_count == 1
-    assert team.team_rating == pytest.approx(sum(result.rating for result in results) / 3)
-    assert other.team_rating == pytest.approx(10)
+    assert team.team_rating == pytest.approx(sum(result.rating for result in results) / 2)
+    assert short.result_count == short.participant_count == 1
+    assert short.team_rating == other.team_rating == pytest.approx(10)
 
     assert db.save_event_pace_rating(team.id, None, splits_enabled=False)
     updated = {event.id: event for event in db.list_events()}
     assert updated[team.id].team_rating == pytest.approx(10)
     assert updated[other.id].team_rating == other.team_rating
+    assert updated[short.id].team_rating == short.team_rating
+    assert updated[short.id].splits_enabled
 
 
 def test_edit_conflict_and_filter_history(database):
@@ -322,8 +424,9 @@ def test_edit_conflict_and_filter_history(database):
 
 def test_flag_seconds_survive_database_save_and_edit(database):
     migrate.migrate()
-    assert save_published_result(sample(distance_km='5', chip_time='22:27.4', checkpoints=()), '00:22:30')
-    assert db.get_event_by_source('test-event').target_time_type is None
+    runner = sample(distance_km='5', chip_time='22:27.4', checkpoints=())
+    assert save_published_result(runner, '00:22:30')
+    assert db.get_event_for_import(runner).target_time_type is None
     card = db.load_registry().pacemakers[0].results[0]
     result = db.get_result_details(card.id).result
     assert card.target_time_display == result.target_time_display == '00:22:30'
@@ -812,10 +915,11 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     corrected_day = imported_day + timedelta(days=1)
     first = sample(event_name="Тайный старт", distance_km="21.1", source_url=source + "1/",
                    held_on=imported_day, city="Екатеринбург")
-    second = sample(athlete_name="Пейсмейкер Второй", source_url=source + "2/",
+    second = sample(athlete_name="Пейсмейкер Второй", distance_km="21,100", source_url=source + "2/",
                     held_on=imported_day, city="Екатеринбург")
     wrong = sample(source_event_id="other-event", source_url=source + "3/")
-    results = {entry.source_url: entry for entry in (first, second, wrong)}
+    different_distance = sample(source_url=source + "4/")
+    results = {entry.source_url: entry for entry in (first, second, wrong, different_distance)}
 
     async def fetch(url):
         return results[url]
@@ -826,7 +930,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert f'<time datetime="{imported_day}">' in preview and "<span>Екатеринбург</span>" in preview
     response = client.post("/results", data={"result_url": first.source_url, "target_time": "00:50"})
     assert response.status_code == 303, response.text
-    event = db.get_event_by_source(first.source_event_id)
+    event = db.get_event_for_import(first)
     path = f"/events/{event.id}"
     assert response.headers["location"] == path + "?notice=added"
     assert event.is_draft and event.captain_account_id == captain.id
@@ -880,6 +984,13 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
                                                        city="  Нижний   Новгород  "))
     assert corrected.status_code == 303
     assert client.post(path + "/preview-result", data={"result_url": wrong.source_url}).status_code == 422
+    mismatch = client.post(path + "/preview-result", data={"result_url": different_distance.source_url})
+    assert mismatch.status_code == 422 and "Сначала завершите ввод этой дистанции" in mismatch.text
+    assert "У участника дистанция 10 км, здесь — 21,1 км" in mismatch.text
+    another_form = {"result_url": different_distance.source_url, "target_time": "00:50"}
+    assert client.post("/results", data=dict(another_form, event_id=event.id)).status_code == 422
+    blocked = client.post("/results", data=another_form)
+    assert blocked.status_code == 422 and "Сначала завершите черновик на 21,1 км" in blocked.text
     assert client.post(path + "/preview-result", data={"result_url": second.source_url}).status_code == 200
     result_form = {"result_url": second.source_url, "target_time": "00:49", "event_id": event.id}
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=added#team")
@@ -900,10 +1011,20 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Опубликовать" in client.get(path + "/draft").text
     assert client.post(path + "/draft", data=data).headers["location"].endswith("?notice=published")
     assert db.get_event(event.id).status == EventStatus.AVAILABLE
+    actor = captain
+    another = client.post("/results", data=another_form)
+    assert another.status_code == 303
+    second_event = db.get_event_for_import(different_distance)
+    assert second_event.id != event.id and second_event.name.endswith(" · 10 км")
+    assert second_event.is_draft
+    assert db.get_event(event.id).name.endswith(" · 21,1 км")
+    assert f'href="/events/{second_event.id}">10 км' in client.get(path).text
+    actor = admin
     assert client.post(path + "/draft", data=data).status_code == 409
     actor = outsider
     public = client.get(path)
     assert public.status_code == client.get(detail_path).status_code == 200
+    assert f'href="/events/{second_event.id}">10 км' not in public.text
     assert "Как получается итоговая оценка" in public.text
     assert f'<time datetime="{corrected_day}">' in public.text and "<span>Нижний Новгород</span>" in public.text
     assert client.get(path + "/draft").headers["location"] == path
@@ -1176,8 +1297,8 @@ def test_runner_reviews_have_one_vote_per_event_and_require_login_for_text(datab
     registry = db.load_registry()
     pacer = next(p for p in registry.pacemakers if p.full_name == 'Testov First')
     event_ids = {result.event_name: result.event_id for result in pacer.results}
-    first = event_ids['Тестовый забег']
-    second = event_ids['Другой забег']
+    first = event_ids['Тестовый забег · 10 км']
+    second = event_ids['Другой забег · 10 км']
     unrelated = next(event.id for event in registry.events if event.id not in event_ids.values())
     with database() as connection:
         account_id = connection.execute(
@@ -1682,7 +1803,7 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     unfiltered = db.load_registry()
     assert unfiltered.pacemaker_count == 5
     assert (city_id, 'Орёл') in unfiltered.cities
-    local_event = db.get_event_by_source('local')
+    local_event = db.get_event_for_import(sample(source_event_id='local'))
     filters = dict(city_id=city_id, distance_km=Decimal('10'), min_events=2, search='Иванов')
     selection = db.load_registry(local_event.id, **filters)
     assert {p.full_name for p in selection.pacemakers} == {'Иванов Андрей', 'Иванов Борис'}

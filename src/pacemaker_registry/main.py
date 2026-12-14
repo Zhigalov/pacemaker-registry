@@ -29,7 +29,9 @@ from pacemaker_registry.db import (
     get_result_details,
     update_result_target_time,
     check_database,
-    get_event_by_source,
+    get_event_for_import,
+    check_result_event,
+    get_sibling_distances,
     get_event_results,
     get_latest_moderation,
     save_event_draft,
@@ -45,7 +47,7 @@ from pacemaker_registry.imports import InvalidResultUrl, ResultImportError, gues
 from pacemaker_registry.models import EventStatus, RegistryEvent
 from pacemaker_registry.registry import score_result
 from pacemaker_registry.sources import load_race_result, result_source_links as _result_source_links
-from pacemaker_registry.times import format_target_time, normalize_target_time
+from pacemaker_registry.times import format_distance, format_target_time, normalize_target_time
 from pacemaker_registry.avatars import avatar_url
 from pacemaker_registry.achievements import ACHIEVEMENTS
 
@@ -99,6 +101,7 @@ templates.env.globals["default_filters"] = RegistryFilters()
 templates.env.filters["rating_color"] = rating_color_style
 templates.env.filters["avatar_url"] = avatar_url
 templates.env.filters["flag_time"] = format_target_time
+templates.env.filters["format_distance"] = format_distance
 install_error_handlers(app, templates)
 
 from pacemaker_registry.admin import create_admin_router
@@ -178,6 +181,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None):
     try:
         team_results = get_event_results(event) if (not event.is_public or event.is_outdated) and not draft_settings else ()
+        siblings = get_sibling_distances(event, auth.request_account(request)) if event.source_event_id else ()
         moderation = get_latest_moderation(event.id) if not event.is_public else None
         if splits_enabled is None:
             splits_enabled = event.splits_enabled
@@ -201,6 +205,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         context={
             "event": event, "can_edit_event": event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, event),
             "team_results": team_results,
+            "siblings": siblings,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
             "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
             "body": body or "", "finish_guidance": finish_guidance or "",
@@ -537,9 +542,9 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
     if result_url:
         try:
             result = await load_race_result(result_url)
-            if draft is not None and result.source_event_id != draft.source_event_id:
-                raise ValueError("Результат относится к другому соревнованию.")
-            event = draft or await run_in_threadpool(get_event_by_source, result.source_event_id)
+            if draft is not None:
+                check_result_event(result, draft)
+            event = draft or await run_in_threadpool(get_event_for_import, result, auth.request_account(request))
             if event and not _can_edit_event(request, event):
                 message = "Добавить результат может капитан или администратор." if event.is_public else "Соревнование недоступно для добавления."
                 return _add_response(request, result_url=result_url, error=message,

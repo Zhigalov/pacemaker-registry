@@ -17,7 +17,7 @@ from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, pacem
 from pacemaker_registry.names import matches_name, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, PacemakerProfile
 from pacemaker_registry.registry import score_result, _sort_pacemakers
-from pacemaker_registry.times import normalize_target_time, target_seconds, parse_distance
+from pacemaker_registry.times import format_distance, normalize_target_time, target_seconds
 
 
 # Profiles made by an account and profiles with published results stay public.
@@ -28,6 +28,7 @@ PUBLIC_PACEMAKER = """(p.merged_into_id IS NULL AND (p.account_id IS NOT NULL
 DISPLAY_LAST_NAME = "COALESCE(p.normalized_last_name, p.last_name)"
 DISPLAY_FIRST_NAME = "COALESCE(p.normalized_first_name, p.first_name)"
 PACEMAKER_NAMES = f"{DISPLAY_LAST_NAME} AS last_name, {DISPLAY_FIRST_NAME} AS first_name"
+EVENT_NAME = """e.name || COALESCE(' · ' || replace(trim_scale(e.distance_km)::text, '.', ',') || ' км', '')"""
 
 EVENT_YEAR_CUTOFF = "((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - INTERVAL '1 year')::date"
 
@@ -55,7 +56,8 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         SELECT jsonb_agg(jsonb_build_object('segment_distance_km', point->'segment_distance_km',
                                            'pace_per_km', point->'pace_per_km'))
         FROM jsonb_array_elements(rr.checkpoints) AS point), '[]'::jsonb) ELSE '[]'::jsonb END"""
-    event_fields = "" if events is not None else f""", e.name AS event_name, e.target_time_type,
+    event_fields = "" if events is not None else f""", {EVENT_NAME} AS event_name, e.distance_km AS event_distance,
+        e.target_time_type,
         e.rating_config, e.pace_rating_config, e.splits_enabled, e.captain_account_id, e.status,
         {EVENT_IS_OUTDATED} AS is_outdated"""
     detail_fields = ", rr.pace AS actual_pace, rr.source_url" if details else ""
@@ -79,7 +81,8 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
     for row in rows:
         event_id = row['event_id']
         if event_id not in events:
-            events[event_id] = _event_from_row(dict(row, id=event_id, name=row['event_name']))
+            events[event_id] = _event_from_row(dict(row, id=event_id, name=row['event_name'],
+                                                  distance_km=row['event_distance']))
         results.append(score_result(
             row['id'], events[event_id], row['distance_km'], row['target_time'], row['chip_time'],
             row.get('actual_pace'), row['checkpoints'], details=details, source_url=row.get('source_url', ''),
@@ -156,7 +159,7 @@ def check_database() -> None:
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
             p.account_id, p.normalized_last_name, p.normalized_first_name, p.merged_into_id,
-            e.captain_account_id, e.status, e.held_on, e.city
+            e.captain_account_id, e.status, e.held_on, e.city, e.distance_km
             FROM race_results AS rr
             JOIN events AS e ON e.id = rr.event_id
             JOIN pacemakers AS p ON p.id = rr.pacemaker_id
@@ -165,7 +168,7 @@ def check_database() -> None:
             a.yandex_last_name, a.yandex_first_name, a.is_admin, s.token_hash, s.expires_at
             FROM account_sessions AS s JOIN accounts AS a ON a.id = s.account_id
             LIMIT 0""")
-        connection.execute("SELECT score, comment FROM pacemaker_reviews LIMIT 0")
+        connection.execute("SELECT score, comment, legacy_event_id FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
         connection.execute("SELECT m.approved, m.body, m.finish_guidance, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
         connection.execute("SELECT variant, surname, canonical FROM pacemaker_name_rules LIMIT 0")
@@ -307,7 +310,8 @@ def load_registry(
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         event_rows = _read_rows(connection,
             f"""
-            SELECT e.id, e.name, e.target_time_type, e.rating_config, e.pace_rating_config, e.splits_enabled
+            SELECT e.id, {EVENT_NAME} AS name, e.distance_km, e.target_time_type,
+                   e.rating_config, e.pace_rating_config, e.splits_enabled
             FROM events AS e
             WHERE e.status = 'available' AND {_recent_event('e')} AND EXISTS (
                 SELECT 1
@@ -386,36 +390,56 @@ class ResultImport:
     created: bool
 
 
+def check_result_event(result: RaceResult, event: RegistryEvent):
+    distance = result.event_distance
+    if event.distance_km is not None and distance != event.distance_km:
+        raise ValueError(
+            f"У участника дистанция {format_distance(distance)} км, здесь — "
+            f"{format_distance(event.distance_km)} км. Сначала завершите ввод этой дистанции, "
+            "затем добавьте другую отдельно."
+        )
+    if result.source_event_id != event.source_event_id:
+        raise ValueError("Результат относится к другому соревнованию.")
+
+
 def save_race_result(result: RaceResult, target_time: str, account=None, *, event_id=None) -> ResultImport:
     """Create a draft for a web import and serialize writes by competition."""
     target_time = normalize_target_time(target_time)
     last_name, first_name = _split_athlete_name(result.athlete_name)
     checkpoints = [asdict(checkpoint) for checkpoint in result.checkpoints]
-    distance = parse_distance(result.distance_km)
+    distance = result.event_distance
     target_time_type = _target_time_type_from_target_time(target_time)
 
     with connect_database() as connection:
         connection.execute('LOCK TABLE pacemaker_name_rules IN SHARE MODE')
-        normalized = normalize_name(last_name, first_name, read_name_rules(connection))
         if event_id is None:
-            connection.execute(
-                """INSERT INTO events (source_event_id, name, target_time_type, captain_account_id, status, held_on, city)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source_event_id) DO NOTHING""",
-                (result.source_event_id, result.event_name, target_time_type, account.id if account else None,
-                 EventStatus.DRAFT if account else EventStatus.AVAILABLE, result.held_on, result.city),
-            )
-        rows = _read_rows(connection,
-            f"SELECT {EVENT_FIELDS} FROM events e WHERE e.source_event_id = %s FOR UPDATE",
-            (result.source_event_id,),
-        )
-        if not rows or (event_id is not None and rows[0]['id'] != event_id):
-            raise ValueError("Результат относится к другому соревнованию.")
-        event = _event_from_row(rows[0])
+            # Serialize creation across distances of the same source competition.
+            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 32))", (result.source_event_id,))
+            event = _find_import_event(connection, result, account, lock=True)
+            if event is None:
+                event_id, = connection.execute(
+                    """INSERT INTO events (source_event_id, name, distance_km, target_time_type,
+                                           captain_account_id, status, held_on, city)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                    (result.source_event_id, result.event_name, distance, target_time_type,
+                     account.id if account else None, EventStatus.DRAFT if account else EventStatus.AVAILABLE,
+                     result.held_on, result.city),
+                ).fetchone()
+                event = _get_event(connection, event_id)
+        else:
+            event = _get_event(connection, event_id, lock=True)
+        if event is None:
+            raise ValueError("Соревнование не найдено.")
         if account is not None and not account.can_edit_event(event):
             raise EventAccessError(event)
+        check_result_event(result, event)
         if event.status == EventStatus.PENDING_REVIEW:
             raise ValueError("Состав команды можно изменить после завершения модерации.")
+        if event.distance_km is None:
+            connection.execute("UPDATE events SET distance_km = %s WHERE id = %s", (distance, event.id))
+            event = _get_event(connection, event.id)
 
+        normalized = normalize_name(last_name, first_name, read_name_rules(connection))
         pacemaker_id = connection.execute(
             """INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name)
                VALUES (%s, %s, %s, %s)
@@ -469,24 +493,64 @@ def _event_from_row(row: dict) -> RegistryEvent:
         status=EventStatus(row.get('status', EventStatus.AVAILABLE)), source_event_id=row.get('source_event_id', ''),
         held_on=row.get('held_on'), added_on=row.get('added_on'), city=row.get('city'),
         is_outdated=row.get('is_outdated', False),
+        distance_km=row.get('distance_km'),
     )
 
 
-EVENT_FIELDS = f"""e.id, e.name, e.target_time_type, e.rating_config, e.pace_rating_config,
+EVENT_FIELDS = f"""e.id, {EVENT_NAME} AS name, e.distance_km, e.target_time_type, e.rating_config, e.pace_rating_config,
                   e.splits_enabled, e.captain_account_id, e.status, e.source_event_id, e.held_on, e.city,
                   {_event_added_on('e')} AS added_on, {EVENT_IS_OUTDATED} AS is_outdated"""
 
 
+def _get_event(connection, event_id, *, lock=False):
+    rows = _read_rows(connection,
+        f"SELECT {EVENT_FIELDS} FROM events e WHERE e.id = %s" + (" FOR UPDATE" if lock else ""), (event_id,),
+    )
+    return _event_from_row(rows[0]) if rows else None
+
+
 def get_event(event_id: int) -> RegistryEvent | None:
     with connect_database() as connection:
-        rows = _read_rows(connection, f"SELECT {EVENT_FIELDS} FROM events e WHERE e.id = %s", (event_id,))
-    return _event_from_row(rows[0]) if rows else None
+        return _get_event(connection, event_id)
 
 
-def get_event_by_source(source_event_id: str) -> RegistryEvent | None:
+def _find_import_event(connection, result, account, *, lock=False):
+    rows = _read_rows(connection,
+        f"""SELECT {EVENT_FIELDS} FROM events e WHERE e.source_event_id = %s
+            AND (e.distance_km = %s OR e.distance_km IS NULL)
+            ORDER BY e.distance_km NULLS LAST LIMIT 1""" + (" FOR UPDATE" if lock else ""),
+        (result.source_event_id, result.event_distance),
+    )
+    if rows:
+        return _event_from_row(rows[0])
+    if account is not None:
+        draft = connection.execute(
+            """SELECT distance_km FROM events WHERE source_event_id = %s AND captain_account_id = %s
+               AND status = 'draft' AND distance_km IS NOT NULL ORDER BY id LIMIT 1""",
+            (result.source_event_id, account.id),
+        ).fetchone()
+        if draft:
+            raise ValueError(
+                f"Сначала завершите черновик на {format_distance(draft[0])} км, "
+                "затем добавьте другую дистанцию отдельно."
+            )
+    return None
+
+
+def get_event_for_import(result: RaceResult, account=None) -> RegistryEvent | None:
     with connect_database() as connection:
-        rows = _read_rows(connection, f"SELECT {EVENT_FIELDS} FROM events e WHERE e.source_event_id = %s", (source_event_id,))
-    return _event_from_row(rows[0]) if rows else None
+        return _find_import_event(connection, result, account)
+
+
+def get_sibling_distances(event: RegistryEvent, account=None):
+    with connect_database() as connection:
+        return connection.execute(
+            """SELECT id, distance_km FROM events
+               WHERE source_event_id = %s AND id <> %s AND distance_km IS NOT NULL
+                 AND (status = 'available' OR %s OR captain_account_id = %s)
+               ORDER BY distance_km""",
+            (event.source_event_id, event.id, bool(account and account.is_admin), account.id if account else None),
+        ).fetchall()
 
 
 def get_event_results(event: RegistryEvent):

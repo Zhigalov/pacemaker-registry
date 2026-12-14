@@ -15,7 +15,7 @@ pytestmark = pytest.mark.usefixtures("admin_session")
 
 @pytest.fixture(autouse=True)
 def event_lookup(monkeypatch):
-    monkeypatch.setattr("pacemaker_registry.main.get_event_by_source", lambda _: None)
+    monkeypatch.setattr("pacemaker_registry.main.get_event_for_import", lambda *_: None)
 
 
 @pytest.fixture
@@ -275,7 +275,7 @@ async def test_add_form_parses_result_url_from_query_without_saving(monkeypatch)
         "pacemaker_registry.main.save_race_result", fail_if_saved
     )
     monkeypatch.setattr(
-        "pacemaker_registry.main.get_event_by_source", lambda _: None
+        "pacemaker_registry.main.get_event_for_import", lambda *_: None
     )
 
     async with AsyncClient(
@@ -312,7 +312,7 @@ async def test_add_form_uses_saved_event_target_time_type(monkeypatch) -> None:
         "pacemaker_registry.main.load_race_result", fake_load_race_result
     )
     monkeypatch.setattr(
-        "pacemaker_registry.main.get_event_by_source", lambda _: RegistryEvent(3, "Забег", target_time_type="round", captain_account_id=1)
+        "pacemaker_registry.main.get_event_for_import", lambda *_: RegistryEvent(3, "Забег", target_time_type="round", captain_account_id=1)
     )
 
     async with AsyncClient(

@@ -8,7 +8,7 @@
 {% block content %}
 <section class="form-card" aria-labelledby="page-title">
   <h1 id="page-title">Добавить соревнование</h1>
-  <p>Начните со ссылки на результат одного пейсмейкера.</p>
+  <p>Начните со ссылки на результат одного пейсмейкера. Для каждой дистанции создаётся отдельная карточка.</p>
 
   {% with import_action='/add', embedded=false %}{% include '_import_form.html' %}{% endwith %}
   {% if event and not event.is_draft %}<p><a class="quiet-link" href="/events/{{ event.id }}">{{ event.name }} →</a></p>{% endif %}

@@ -17,7 +17,7 @@
         <div>
           <p class="eyebrow">Участник</p>
           <h2 id="result-title">{{ result.athlete_name }}</h2>
-          <p class="event-name">{{ result.event_name }}</p>
+          <p class="event-name">{{ event.name if event else result.event_name }}</p>
           {% if not event and (result.held_on or result.city) %}
           <p class="event-note event-meta">
             {% if result.held_on %}<span><time datetime="{{ result.held_on.isoformat() }}">{{ result.held_on.strftime('%d.%m.%Y') }}</time></span>{% endif %}

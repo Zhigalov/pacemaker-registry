@@ -18,9 +18,10 @@ GUEST_MAX_AGE = 365 * 24 * 60 * 60
 MAX_DB_ID = 2**63 - 1
 
 
-def _review_anchor(author_id, event_id):
+def _review_anchor(author_id, event_id, *, legacy=False):
     key = f'{author_id}:{event_id or 0}'.encode('ascii')
-    return 'review-' + sha256(key).hexdigest()[:20]
+    prefix = 'review-event-' if event_id and not legacy else 'review-'
+    return prefix + sha256(key).hexdigest()[:20]
 
 
 def _notify_comment(pacemaker_id, event_id, author_id, comment):
@@ -34,8 +35,8 @@ def _notify_comment(pacemaker_id, event_id, author_id, comment):
 
 def list_reviews(pacemaker_id: int) -> list[dict]:
     with db.connect_database() as connection, connection.cursor(row_factory=dict_row) as cursor:
-        rows = cursor.execute("""
-            SELECT r.event_id, e.name AS event_name, r.score, r.comment, r.account_id,
+        rows = cursor.execute(f"""
+            SELECT r.event_id, r.legacy_event_id, {db.EVENT_NAME} AS event_name, r.score, r.comment, r.account_id,
                    a.yandex_first_name, a.yandex_last_name, a.yandex_avatar_id
             FROM pacemaker_reviews r
             LEFT JOIN events e ON e.id = r.event_id
@@ -49,6 +50,8 @@ def list_reviews(pacemaker_id: int) -> list[dict]:
         avatar_id = row.pop('yandex_avatar_id')
         if row['account_id'] is not None:
             row['anchor'] = _review_anchor(row['account_id'], row['event_id'])
+            if row['legacy_event_id'] is not None:
+                row['legacy_anchor'] = _review_anchor(row['account_id'], row['legacy_event_id'], legacy=True)
         if row['comment']:
             names = [name for name in (first_name, last_name) if name]
             row['author_name'] = ' '.join(names) or 'Пользователь Яндекса'

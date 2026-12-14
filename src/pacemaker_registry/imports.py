@@ -1,7 +1,8 @@
 """Source-independent result models, import errors and flag-time guessing."""
 from dataclasses import dataclass
 from datetime import date
-from pacemaker_registry.times import elapsed_seconds
+from decimal import Decimal, ROUND_HALF_UP
+from pacemaker_registry.times import elapsed_seconds, parse_distance
 
 
 TARGET_TIME_TYPE_ROUND = "round"
@@ -38,6 +39,11 @@ class RaceResult:
     source_url: str
     held_on: date | None = None
     city: str | None = None
+
+    @property
+    def event_distance(self) -> Decimal:
+        # Match the precision of the official distance stored with the result.
+        return parse_distance(self.distance_km).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
 def guess_target_time(chip_time: str, target_time_type: str | None = None) -> str:

@@ -63,7 +63,7 @@ async def test_database_does_not_block_event_loop(monkeypatch, sample_result, pa
         return ResultImport(RegistryEvent(5, 'Забег'), True) if path == '/results' else None
 
     monkeypatch.setattr(main, 'load_race_result', AsyncMock(return_value=sample_result))
-    monkeypatch.setattr(main, 'get_event_by_source', blocking)
+    monkeypatch.setattr(main, 'get_event_for_import', blocking)
     monkeypatch.setattr(main, 'save_race_result', blocking)
     async with AsyncClient(transport=ASGITransport(app=main.app), base_url='http://test') as client:
         options = {} if method == 'get' else {'data': {'result_url': 'https://example.com', 'target_time': '00:50'}}

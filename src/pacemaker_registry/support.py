@@ -231,11 +231,11 @@ def create_support_router(templates):
         _require_admin(auth.require_account(request))
         with db.connect_database() as conn, conn.cursor(row_factory=dict_row) as cursor:
             entries = cursor.execute(
-                """SELECT id, left(body, 180) AS excerpt, created_at, closed_at, closed_by_login,
+                f"""SELECT id, left(body, 180) AS excerpt, created_at, closed_at, closed_by_login,
                           'support' AS kind, NULL::boolean AS approved, false AS withdrawn
                    FROM support_requests WHERE (closed_at IS NOT NULL) = %s
                    UNION ALL
-                   SELECT m.id, e.name, m.created_at, COALESCE(m.decided_at, m.withdrawn_at),
+                   SELECT m.id, {db.EVENT_NAME}, m.created_at, COALESCE(m.decided_at, m.withdrawn_at),
                           m.decided_by_login, 'moderation', m.approved, m.withdrawn_at IS NOT NULL
                    FROM event_moderation m JOIN events e ON e.id = m.event_id
                    WHERE (m.decided_at IS NOT NULL OR m.withdrawn_at IS NOT NULL) = %s
