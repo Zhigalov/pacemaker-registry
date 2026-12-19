@@ -52,7 +52,7 @@
   {% endif %}
 </section>
 {% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.'} %}
-{% if notice %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
+{% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}

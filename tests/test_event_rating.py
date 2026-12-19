@@ -6,7 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from pacemaker_registry.db import RegistryEvent
-from pacemaker_registry.main import app
+from pacemaker_registry.main import app, asset_url
 from pacemaker_registry.rating import (
     EventRatingConfig, calculate_rating_for_difference as score,
     default_event_rating, parse_event_rating, rating_color_style,
@@ -182,7 +182,7 @@ async def test_events_list_links_to_settings_and_participants(monkeypatch):
         assert 'data-tooltip="Саб-минута на флаге, например 0:39"><svg' in response.text
         assert 'aria-label="Отсечки учитываются" data-tooltip="Оценка темпа по отсечкам включена"' in response.text
         assert 'aria-label="Отсечки отключены" data-tooltip="Оценка темпа по отсечкам отключена"' in response.text
-        assert response.text.count('/static/result-icons.svg#pace') == len(events)
+        assert response.text.count(asset_url('result-icons.svg') + '#pace') == len(events)
         assert 'placeholder="Поиск"' in response.text
         monkeypatch.setattr("pacemaker_registry.main.list_events", lambda *_: ())
         response = await client.get("/events")

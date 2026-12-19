@@ -1634,6 +1634,36 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .draft-results a { color: var(--accent); font-weight: 650; }
 .draft-results span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .draft-results strong { color: var(--ink); }
+.draft-results--editable li { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(6rem, auto)) auto; }
+.draft-result-delete { position: relative; align-self: center; justify-self: end; }
+.draft-result-delete summary {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  list-style: none;
+  background: var(--surface-subtle);
+}
+.draft-result-delete summary::-webkit-details-marker { display: none; }
+.draft-result-delete:not([open]) .draft-result-cancel-icon,
+.draft-result-delete[open] .draft-result-delete-icon { display: none; }
+.draft-result-delete summary span { color: inherit; }
+.draft-result-delete summary:hover, .draft-result-delete[open] summary { background: var(--danger-soft); }
+.draft-result-delete summary, .draft-result-delete button { color: var(--danger-ink); }
+.draft-result-delete form {
+  position: absolute;
+  inset: calc(100% + .35rem) 0 auto auto;
+  z-index: 3;
+  width: min(17rem, calc(100vw - 3.5rem));
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--canvas);
+  box-shadow: 0 .4rem 1rem var(--shadow);
+}
+.draft-result-delete form p { margin: 0 0 .65rem; }
+.draft-result-delete form .button { background: var(--danger-soft); }
 .draft-team .result-form { margin-top: .9rem; }
 .draft-results li:last-child { border-bottom: 0; padding-bottom: 0; }
 .moderation-progress { margin-bottom: .85rem; }
@@ -1674,6 +1704,10 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   .draft-results li { grid-template-columns: repeat(3, auto); justify-content: start; }
   .draft-results a { grid-column: 1 / -1; }
   .draft-results strong { display: block; }
+  .draft-results--editable li { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .draft-results--editable li > a { grid-column: 1 / -2; }
+  .draft-result-delete { grid-area: 1 / 4; }
+  .draft-result-delete form strong { display: inline; }
   .draft-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .draft-actions .button { padding-inline: .55rem; font-size: .83rem; }
 }

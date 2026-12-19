@@ -1,5 +1,5 @@
 {% macro icon(name) -%}
-<svg class="result-icon" aria-hidden="true" focusable="false"><use href="/static/result-icons.svg#{{ name }}"/></svg>
+<svg class="result-icon" aria-hidden="true" focusable="false"><use href="{{ asset_url('result-icons.svg') }}#{{ name }}"/></svg>
 {%- endmacro %}
 
 {% macro manual_badge(focusable=false) -%}

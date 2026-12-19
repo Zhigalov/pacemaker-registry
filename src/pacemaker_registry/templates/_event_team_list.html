@@ -1,5 +1,6 @@
-  {% from '_icons.html' import manual_badge %}
-  <ul class="draft-results">
+  {% from '_icons.html' import icon, manual_badge %}
+  {% set can_remove_results = event.is_draft and can_edit_event %}
+  <ul class="draft-results{% if can_remove_results %} draft-results--editable{% endif %}">
     {% for entry in team_results %}
     <li>
       <a href="/results/{{ entry.id }}">{{ entry.last_name }} {{ entry.first_name }}{% if entry.is_manual %} {{ manual_badge() }}{% endif %}{% if entry.status == 'hidden' %}
@@ -7,6 +8,22 @@
       <span>{{ entry.card().distance_km }} км</span>
       <span>Флаг <strong>{{ entry.target_time | flag_time }}</strong></span>
       <span>Финиш <strong>{{ entry.chip_time }}</strong></span>
+      {% if can_remove_results %}
+      <details class="draft-result-delete" name="draft-result-delete">
+        <summary class="button">
+          <span class="draft-result-delete-icon">
+            {{ icon('trash') }}<span class="visually-hidden">Удалить результат · {{ entry.last_name }} {{ entry.first_name }}</span>
+          </span>
+          <span class="draft-result-cancel-icon">
+            <span aria-hidden="true">×</span><span class="visually-hidden">Отменить удаление</span>
+          </span>
+        </summary>
+        <form method="post" action="/events/{{ event.id }}/draft/results/{{ entry.id }}/delete">
+          <p>Удалить результат <strong>{{ entry.last_name }} {{ entry.first_name }}</strong> из черновика?</p>
+          <button class="button" type="submit" name="confirm" value="yes">Удалить</button>
+        </form>
+      </details>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>

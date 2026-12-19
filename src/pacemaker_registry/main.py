@@ -38,6 +38,7 @@ from pacemaker_registry.db import (
     get_latest_moderation,
     save_event_draft,
     delete_event_draft,
+    delete_draft_result,
     get_event_city_options,
     EventAccessError,
     load_registry,
@@ -299,7 +300,7 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
 
 @app.get("/events/{event_id}", response_class=HTMLResponse)
 def event_page(request: Request, event_id: int, saved: bool = False,
-               notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn"] | None = None):
+               notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn", "result_removed"] | None = None):
     return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
 
 
@@ -334,13 +335,18 @@ def draft_settings_page(request: Request, event_id: int, notice: Literal["draft"
     return _event_response(request, event, notice=notice, draft_settings=True)
 
 
-@app.post("/events/{event_id}/draft/delete")
-def delete_draft(request: Request, event_id: int, confirm: Annotated[Literal["yes"], Form()]):
+def _require_draft_editor(request, event_id):
     account = auth.require_write(request)
     event = _load_event_or_404(request, event_id)
     _require_event_editor(account, event)
     if not event.is_draft:
-        raise HTTPException(409, "Удалить можно только черновик.")
+        raise HTTPException(409, "Удаление доступно только в черновике.")
+    return account
+
+
+@app.post("/events/{event_id}/draft/delete")
+def delete_draft(request: Request, event_id: int, confirm: Annotated[Literal["yes"], Form()]):
+    account = _require_draft_editor(request, event_id)
     try:
         deleted = delete_event_draft(event_id, account.id)
     except (PsycopgError, RuntimeError) as error:
@@ -348,6 +354,19 @@ def delete_draft(request: Request, event_id: int, confirm: Annotated[Literal["ye
     if not deleted:
         raise HTTPException(409, "Черновик уже изменён. Обновите страницу.")
     return RedirectResponse("/events?status=draft&deleted=true", status_code=303)
+
+
+@app.post("/events/{event_id}/draft/results/{result_id}/delete")
+def remove_draft_result(request: Request, event_id: int, result_id: int,
+                        confirm: Annotated[Literal["yes"], Form()]):
+    account = _require_draft_editor(request, event_id)
+    try:
+        deleted = delete_draft_result(event_id, result_id, account.id)
+    except (PsycopgError, RuntimeError) as error:
+        raise HTTPException(503, "Не удалось удалить результат. Попробуйте позже.") from error
+    if not deleted:
+        raise HTTPException(409, "Результат уже изменился или отсутствует в черновике.")
+    return RedirectResponse(f"/events/{event_id}?notice=result_removed#team", status_code=303)
 
 
 @app.post("/events/{event_id}/draft")

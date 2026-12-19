@@ -824,24 +824,36 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         return True, request_id
 
 
+def _lock_editable_draft(connection, event_id, account_id):
+    actor = connection.execute(
+        'SELECT is_admin FROM accounts WHERE id = %s FOR SHARE', (account_id,),
+    ).fetchone()
+    if actor is None:
+        return False
+    return connection.execute(
+        """SELECT id FROM events WHERE id = %s AND status = 'draft'
+           AND (%s OR captain_account_id = %s) FOR UPDATE""", (event_id, actor[0], account_id),
+    ).fetchone() is not None
+
+
 def delete_event_draft(event_id, account_id):
     """Lock the draft before deleting its results and any closed moderation requests."""
     with connect_database() as connection:
-        actor = connection.execute(
-            'SELECT is_admin FROM accounts WHERE id = %s FOR SHARE', (account_id,),
-        ).fetchone()
-        if not actor:
-            return False
-        draft = connection.execute(
-            """SELECT id FROM events WHERE id = %s AND status = 'draft'
-               AND (%s OR captain_account_id = %s) FOR UPDATE""", (event_id, actor[0], account_id),
-        ).fetchone()
-        if not draft:
+        if not _lock_editable_draft(connection, event_id, account_id):
             return False
         connection.execute('DELETE FROM event_moderation WHERE event_id = %s', (event_id,))
         connection.execute('DELETE FROM race_results WHERE event_id = %s', (event_id,))
         connection.execute('DELETE FROM events WHERE id = %s', (event_id,))
         return True
+
+
+def delete_draft_result(event_id, result_id, account_id):
+    with connect_database() as connection:
+        if not _lock_editable_draft(connection, event_id, account_id):
+            return False
+        return connection.execute(
+            'DELETE FROM race_results WHERE event_id = %s AND id = %s RETURNING id', (event_id, result_id),
+        ).fetchone() is not None
 
 
 def get_latest_moderation(event_id):

@@ -1,5 +1,7 @@
 <section class="event-editor draft-team" id="team" aria-labelledby="draft-team-title">
   <h2 id="draft-team-title">Команда <span>{{ team_results | length }}</span></h2>
+  {% if notice == 'result_removed' %}<p class="success-message success-message--compact" role="status">Результат удалён.</p>{% endif %}
+  {% if event.is_draft and not team_results %}<p class="event-note">Добавьте хотя бы одного пейсмейкера, чтобы перейти к настройкам.</p>{% endif %}
   {% include '_event_team_list.html' %}
 {% if event.is_draft %}
   {% with import_action='/events/' ~ event.id ~ '/preview-result', embedded=true %}{% include '_import_form.html' %}{% endwith %}
@@ -8,7 +10,7 @@
 </section>
 {% if event.is_draft %}
 {% include '_import_result.html' %}
-{% if not result %}
+{% if not result and team_results %}
 <div class="draft-next">
   <p class="event-note">Когда добавите всю команду этой дистанции, перейдите к настройкам.</p>
   <a class="button button--primary" href="/events/{{ event.id }}/draft">Перейти к настройкам <span aria-hidden="true">→</span></a>

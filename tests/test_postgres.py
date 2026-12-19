@@ -1203,6 +1203,72 @@ def test_delete_draft_with_results_and_moderation_history(database, monkeypatch,
     assert db.load_registry().result_count == 1
 
 
+def test_delete_individual_result_from_draft(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+    from pacemaker_registry.moderation import _withdraw
+
+    migrate.migrate()
+    with database() as connection:
+        admin_id, captain_id, other_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('admin', true), ('captain', false), ('other', false) RETURNING id"""
+        )]
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    other = auth.SignedInAccount(other_id, 'other', None)
+    actor = captain
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    first = sample(athlete_name='Первый Пейсер')
+    second = sample(athlete_name='Второй Пейсер')
+    draft = db.save_race_result(first, '00:50', captain).event
+    db.save_race_result(second, '00:55', captain, event_id=draft.id)
+    saved, remaining = db.get_event_results(draft)
+    unrelated = db.save_race_result(sample(source_event_id='another', athlete_name='Третий Пейсер'), '00:50').event
+    published, = db.get_event_results(unrelated)
+    client = TestClient(app, follow_redirects=False)
+    draft_path = f'/events/{draft.id}'
+    path = f'{draft_path}/draft/results/{saved.id}/delete'
+    page = client.get(draft_path)
+    assert f'action="{path}"' in page.text
+    assert f'action="{draft_path}/draft/results/{remaining.id}/delete"' in page.text
+    assert client.post(path).status_code == 422
+    assert client.post(path, data={'confirm': 'yes'}, headers={'origin': 'https://other.example'}).status_code == 403
+    actor = None
+    assert client.post(path, data={'confirm': 'yes'}).status_code == 401
+    actor = other
+    assert client.post(path, data={'confirm': 'yes'}).status_code == 404
+    actor = captain
+    assert client.post(f'{draft_path}/draft/results/{published.id}/delete', data={'confirm': 'yes'}).status_code == 409
+    submitted, request_id = db.save_event_draft(
+        draft.id, captain, 'round', action='submit', config=None, pace_config=None, splits_enabled=False,
+        held_on=None, city=None, body='Команда',
+    )
+    assert submitted
+    assert f'action="{path}"' not in client.get(draft_path).text
+    assert client.post(path, data={'confirm': 'yes'}).status_code == 409
+    assert _withdraw(draft.id, request_id, captain.id)
+
+    response = client.post(path, data={'confirm': 'yes'})
+    assert response.status_code == 303
+    assert 'Результат удалён.' in client.get(response.headers['location']).text
+    assert db.get_result_details(saved.id) is None
+    assert db.get_pacemaker_profile(saved.pacemaker_id) is not None
+    assert [entry.id for entry in db.get_event_results(draft)] == [remaining.id]
+    assert db.get_result_details(published.id) is not None
+    assert client.post(path, data={'confirm': 'yes'}).status_code == 409
+    actor = admin
+    assert client.post(f'/events/{unrelated.id}/draft/results/{published.id}/delete',
+                       data={'confirm': 'yes'}).status_code == 409
+    assert client.post(f'{draft_path}/draft/results/{remaining.id}/delete',
+                       data={'confirm': 'yes'}).status_code == 303
+    assert not db.get_event_results(draft)
+    empty = client.get(draft_path)
+    assert empty.status_code == 200 and 'Добавьте хотя бы одного пейсмейкера' in empty.text
+    assert 'Перейти к настройкам' not in empty.text
+    assert db.save_race_result(first, '00:50', captain, event_id=draft.id).created
+
+
 def test_hidden_events_and_results_keep_history_and_recalculate_rating(database, monkeypatch, admin_session):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app
