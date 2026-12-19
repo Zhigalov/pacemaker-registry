@@ -30,6 +30,7 @@ from pacemaker_registry.db import (
     update_result_target_time,
     check_database,
     get_event_for_import,
+    get_manual_import_match,
     check_result_event,
     get_sibling_distances,
     get_event_results,
@@ -108,6 +109,7 @@ install_error_handlers(app, templates)
 from pacemaker_registry.admin import create_admin_router
 from pacemaker_registry import support
 from pacemaker_registry.moderation import create_moderation_router
+from pacemaker_registry.manual_results import create_manual_results_router
 from pacemaker_registry.profile_routes import create_profile_router
 from pacemaker_registry.profile_linking import create_profile_link_router
 app.include_router(create_profile_router(templates))
@@ -118,6 +120,7 @@ app.include_router(auth.router)
 app.include_router(create_admin_router(templates))
 app.include_router(support.create_support_router(templates))
 app.include_router(create_moderation_router(templates))
+app.include_router(create_manual_results_router(templates))
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -190,7 +193,8 @@ def _require_event_editor(account, event):
 
 def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
-                    target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None):
+                    target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
+                    manual_match=None):
     try:
         is_admin = _is_admin(request)
         team_results = get_event_results(event, include_hidden=is_admin) if (
@@ -205,6 +209,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             if draft_settings and splits_enabled and event.pace_rating_config is None:
                 splits_enabled = any(
                     result.score.splits_rating is not None
+                    and result.time_confirmed
                     and isclose(result.score.splits_rating, 10.0, rel_tol=0.0, abs_tol=1e-9)
                     for result in get_event_results(event)
                 )
@@ -234,6 +239,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             "pace_defaults": asdict(PaceRatingConfig()),
             "splits_enabled": splits_enabled,
             "error": error, "saved": saved, "notice": notice, "result": result, "result_url": result_url,
+            "manual_match": manual_match,
             "target_time_type": target_time_type or event.target_time_type,
             "draft_settings": draft_settings,
             "draft_metadata": draft_metadata,
@@ -582,16 +588,18 @@ async def add_form(
     return await _preview_result(request, result_url or "")
 
 
-def _add_response(request, *, result_url="", result=None, event=None, published_event=None, error=None, status_code=200):
+def _add_response(request, *, result_url="", result=None, event=None, published_event=None, error=None,
+                  status_code=200, manual_match=None):
     return templates.TemplateResponse(
         request=request, name="add.html", status_code=status_code,
         context={"result": result, "error": error, "result_url": result_url, "event": event,
-                 "published_event": published_event},
+                 "published_event": published_event, "manual_match": manual_match},
     )
 
 
 async def _preview_result(request: Request, result_url: str, *, draft=None) -> HTMLResponse:
     result = event = error = None
+    manual_match = None
     status_code = 200
     if result_url:
         try:
@@ -610,6 +618,10 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
                 raise ValueError("Восстановите соревнование перед добавлением результатов.")
             if event and event.target_time_type:
                 result = replace(result, target_time=guess_target_time(result.chip_time, event.target_time_type))
+            if event and _is_admin(request):
+                manual_match = await run_in_threadpool(get_manual_import_match, event, result)
+                if manual_match:
+                    result = replace(result, target_time=manual_match[2])
         except (InvalidResultUrl, ValueError) as exception:
             error, status_code = str(exception), 422
         except ResultImportError as exception:
@@ -620,9 +632,9 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
         result = None
     if draft is not None:
         return await run_in_threadpool(_event_response, request, draft, result=result,
-                                       result_url=result_url, error=error, status_code=status_code)
+                                       result_url=result_url, error=error, status_code=status_code, manual_match=manual_match)
     return _add_response(request, result_url=result_url, result=result, event=event,
-                         error=error, status_code=status_code)
+                         error=error, status_code=status_code, manual_match=manual_match)
 
 
 @app.post("/add", response_class=HTMLResponse)
@@ -653,6 +665,7 @@ async def save_result(
     target_time: Annotated[str, Form(max_length=20)],
     target_time_format: Annotated[Literal["duration"] | None, Form()] = None,
     event_id: Annotated[int | None, Form(gt=0)] = None,
+    complete_manual_id: Annotated[int | None, Form(gt=0, lt=2**63)] = None,
 ) -> HTMLResponse:
     account = auth.require_write(request)
     event = None
@@ -662,11 +675,14 @@ async def save_result(
     try:
         target_time = normalize_target_time(target_time, minutes_seconds=target_time_format == "duration")
         result = await load_race_result(result_url)
-        saved = await run_in_threadpool(save_race_result, result, target_time, account, event_id=event_id)
+        completion = {"complete_manual_id": complete_manual_id} if complete_manual_id is not None else {}
+        saved = await run_in_threadpool(save_race_result, result, target_time, account, event_id=event_id, **completion)
     except EventAccessError as exception:
         if not exception.event.is_public:
             raise HTTPException(404, "Соревнование не найдено.") from None
         return _add_response(request, result_url=result_url, published_event=exception.event, status_code=403)
+    except PermissionError as exception:
+        raise HTTPException(403, str(exception)) from None
     except (InvalidResultUrl, ValueError) as exception:
         error, status_code = str(exception), 422
     except ResultImportError as exception:

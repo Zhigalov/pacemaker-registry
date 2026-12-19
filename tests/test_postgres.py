@@ -76,6 +76,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0024_ideal_finish_time.sql',
         '0025_event_distances.sql',
         '0026_result_visibility.sql',
+        '0027_manual_results.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -249,7 +250,7 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
         connection.execute("INSERT INTO event_moderation_images VALUES (%s, 1, %s)", (request_id, b'image'))
 
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
-    assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql']
+    assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql', '0027_manual_results.sql']
     assert migrate.migrate() == []
     long, short = db.get_event(public), db.get_event_for_import(sample(source_event_id='public'))
     assert long.name == 'Общий старт · 21,1 км' and short.name == 'Общий старт · 10 км'
@@ -1046,6 +1047,90 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).status_code == 403
     actor = captain
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
+
+
+def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry import main
+
+    migrate.migrate()
+    with database() as connection:
+        admin_id, user_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('admin', true), ('user', false) RETURNING id"""
+        )]
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    user = auth.SignedInAccount(user_id, 'user', None)
+    actor = user
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    initial = db.save_race_result(sample(source_event_id='initial', athlete_name='Иванов Алексей'), '00:50').event
+    pacer, = db.get_event_results(initial)
+    client = TestClient(main.app, follow_redirects=False)
+    held_on = date.today() - timedelta(days=2)
+    form = {
+        'intent': 'preview', 'event_id': '0', 'event_name': 'Ручной забег', 'held_on': str(held_on),
+        'distance_km': '10', 'pacemaker_id': str(pacer.pacemaker_id), 'chip_time': '49:55',
+        'target_time': '50:00', 'time_source': 'Подтверждённый протокол', 'time_confirmed': 'true',
+        'split_distance': ['3', '6'], 'split_time': ['15:00', '30:00'],
+    }
+    assert 'href="/add/manual"' not in client.get('/add').text
+    assert client.get('/add/manual').status_code == 403
+    assert client.post('/add/manual', data=form).status_code == 403
+    actor = admin
+    assert 'href="/add/manual"' in client.get('/add').text
+    assert client.post('/add/manual', data=dict(form, split_distance=['6', '3'])).status_code == 422
+    preview = client.post('/add/manual', data=form)
+    assert preview.status_code == 200 and '05:00 /км' in preview.text
+    assert 'Добавить в черновик' in preview.text
+    draft = client.post('/add/manual', data=dict(form, intent='save'))
+    assert draft.status_code == 303
+    event_url = draft.headers['location'].split('?')[0]
+    event_id = int(event_url.rsplit('/', 1)[1])
+    assert db.get_event(event_id).is_draft
+    repeat = client.post('/add/manual', data=dict(form, intent='save'))
+    assert repeat.headers['location'] == event_url + '?notice=duplicate'
+    manual, = db.get_event_results(db.get_event(event_id))
+    added = db.get_result_details(manual.id)
+    assert added.result.is_manual and added.result.time_confirmed
+    assert added.result.actual_pace == '05:00 /км'
+    assert [point['pace_per_km'] for point in added.result.checkpoints] == ['05:00', '05:00', '04:59']
+    assert added.result.time_source == 'Подтверждённый протокол'
+    assert added.pacemaker_id == pacer.pacemaker_id
+
+    without_confirmation = dict(form, intent='save', event_id=str(event_id), pacemaker_id='0',
+                                athlete_name='Другой Пейсер', time_source='Время с часов',
+                                time_confirmed='', split_distance=[], split_time=[])
+    assert client.post('/add/manual', data=without_confirmation).status_code == 303
+    assert db.save_event_draft(event_id, admin, 'round', action='publish', config=None, pace_config=None,
+                              splits_enabled=True, held_on=held_on, city=None)[0]
+    other, = [result for result in db.get_event_results(db.get_event(event_id)) if not result.time_confirmed]
+    assert db.load_registry(event_id=event_id).result_count == 1
+    assert db.get_pacemaker_profile(other.pacemaker_id, include_rank=True).rank is None
+    assert 'Добавлено вручную' in client.get(f'/pacemakers/{pacer.pacemaker_id}').text
+    details_page = client.get(f'/results/{other.id}').text
+    assert 'Время с часов' in details_page and 'выступление показано без оценки' in details_page.lower()
+    assert 'data-rating-widget' not in details_page
+
+    official = sample(source_event_id='official', event_name='Ручной забег', held_on=held_on,
+                      athlete_name='Другой Пейсер', chip_time='00:50:11', checkpoints=())
+
+    async def fetch(url):
+        return official
+
+    monkeypatch.setattr(main, 'load_race_result', fetch)
+    imported = client.post('/add', data={'result_url': official.source_url})
+    assert f'name="complete_manual_id" value="{other.id}"' in imported.text
+    payload = {'result_url': official.source_url, 'target_time': '00:51', 'event_id': event_id}
+    assert client.post('/results', data=payload).status_code == 422
+    payload['complete_manual_id'] = other.id
+    assert client.post('/results', data=payload).status_code == 303
+    assert client.post('/results', data=payload).headers['location'] == event_url + '?notice=duplicate'
+    completed = db.get_result_details(other.id)
+    assert completed.result.is_manual and completed.result.time_confirmed
+    assert completed.result.target_time == '00:50' and completed.result.chip_time == '00:50:11'
+    assert completed.source_url == official.source_url
+    assert db.load_registry(event_id=event_id).result_count == 2
+    assert db.get_event(event_id).source_event_id == 'official'
 
 
 def test_hidden_events_and_results_keep_history_and_recalculate_rating(database, monkeypatch, admin_session):

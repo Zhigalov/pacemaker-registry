@@ -46,6 +46,13 @@ class RaceResult:
         return parse_distance(self.distance_km).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ManualResult(RaceResult):
+    pacemaker_id: int | None
+    time_source: str
+    time_confirmed: bool
+
+
 def guess_target_time(chip_time: str, target_time_type: str | None = None) -> str:
     """Guess the flag time from the nearest common pacemaker target."""
     try:

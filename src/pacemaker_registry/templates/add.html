@@ -7,7 +7,10 @@
 {% block before_main %}{% if result and not error %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
 {% block content %}
 <section class="form-card" aria-labelledby="page-title">
-  <h1 id="page-title">Добавить соревнование</h1>
+  <div class="event-editor-heading">
+    <h1 id="page-title">Добавить соревнование</h1>
+    {% if signed_in_account and signed_in_account.is_admin %}<a class="quiet-link" href="/add/manual">Добавить вручную →</a>{% endif %}
+  </div>
   <p>Чтобы создать черновик новой дистанции, войдите в реестр и начните со ссылки на результат одного пейсмейкера.</p>
 
   {% with import_action='/add', embedded=false %}{% include '_import_form.html' %}{% endwith %}

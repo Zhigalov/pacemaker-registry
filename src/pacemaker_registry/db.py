@@ -10,11 +10,11 @@ from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
 
 from pacemaker_registry.achievements import resolve_achievements
-from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_SUB_MINUTE, RaceResult, ResultImportError
+from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_SUB_MINUTE, ManualResult, RaceResult, ResultImportError
 
 
 from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, pacemaker_rating, parse_event_rating, parse_pace_rating
-from pacemaker_registry.names import matches_name, normalize_name, read_name_rules
+from pacemaker_registry.names import matches_name, name_key, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, ResultStatus, PacemakerProfile
 from pacemaker_registry.registry import score_result, _sort_pacemakers
 from pacemaker_registry.times import format_distance, normalize_target_time, target_seconds
@@ -58,9 +58,9 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         e.target_time_type,
         e.rating_config, e.pace_rating_config, e.splits_enabled, e.captain_account_id, e.status, e.hidden_reason,
         {EVENT_IS_OUTDATED} AS is_outdated"""
-    detail_fields = ", rr.pace AS actual_pace, rr.source_url" if details else ""
+    detail_fields = ", rr.pace AS actual_pace, rr.source_url, rr.time_source" if details else ""
     query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time, rr.ideal_finish_time,
-        rr.status AS result_status, rr.hidden_reason AS result_hidden_reason,
+        rr.status AS result_status, rr.hidden_reason AS result_hidden_reason, rr.is_manual, rr.time_confirmed,
         {checkpoints} AS checkpoints,
         p.id AS pacemaker_id, {PACEMAKER_NAMES}, p.avatar_key, COALESCE(history.total_result_count, 0) AS total_result_count,
         e.id AS event_id {event_fields} {detail_fields}
@@ -68,7 +68,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         JOIN pacemakers p ON p.id = rr.pacemaker_id
         LEFT JOIN (SELECT r.pacemaker_id, count(*) AS total_result_count FROM race_results r
                    JOIN events visible ON visible.id = r.event_id AND visible.status = 'available'
-                   WHERE r.status = 'available'
+                   WHERE r.status = 'available' AND r.time_confirmed
                    GROUP BY r.pacemaker_id) history ON history.pacemaker_id = p.id"""
     if not include_unpublished:
         conditions = (*conditions, "e.status = 'available'")
@@ -89,8 +89,10 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
             row['id'], events[event_id], row['distance_km'], row['target_time'], row['chip_time'],
             row.get('actual_pace'), row['checkpoints'], details=details, source_url=row.get('source_url', ''),
             status=ResultStatus(row['result_status']), hidden_reason=row['result_hidden_reason'],
+            time_source=row.get('time_source'),
             **{key: row[key] for key in ('pacemaker_id', 'last_name', 'first_name',
-                                        'avatar_key', 'total_result_count', 'ideal_finish_time')},
+                                        'avatar_key', 'total_result_count', 'ideal_finish_time',
+                                        'is_manual', 'time_confirmed')},
         ))
     return results
 
@@ -160,6 +162,7 @@ def check_database() -> None:
     """A reachable server without the application's schema is not ready."""
     with connect_database() as connection:
         connection.execute("""SELECT rr.id, rr.ideal_finish_time, rr.status, rr.hidden_reason,
+            rr.is_manual, rr.time_confirmed, rr.time_source,
             e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
@@ -207,7 +210,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
                 connection, ('p.id = %s',), (pacemaker_id,), order="rr.created_at DESC, rr.id DESC",
                 include_unpublished=True, include_hidden=True,
             )
-        public_results = [result for result in results if result.is_public]
+        public_results = [result for result in results if result.is_public and result.time_confirmed]
         recent_results = [result for result in public_results if not result.event.is_outdated]
         if include_rank and recent_results:
             rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
@@ -276,7 +279,7 @@ REGISTRY_PAGE_SIZE = 25
 
 def _load_ranked_pacemakers(connection, *, events=None) -> tuple[RegistryPacemaker, ...]:
     grouped = defaultdict(list)
-    for result in _read_results(connection, (_recent_event('e'),), events=events):
+    for result in _read_results(connection, (_recent_event('e'), 'rr.time_confirmed'), events=events):
         grouped[result.pacemaker_id].append(result)
     pacemakers = []
     for pid, performances in grouped.items():
@@ -296,7 +299,7 @@ def _registry_achievements(connection, pacemaker_ids):
         """SELECT p.id, p.achievements, ARRAY(
                SELECT ARRAY[COALESCE(rr.ideal_finish_time, rr.target_time), rr.chip_time]
                FROM race_results rr JOIN events e ON e.id = rr.event_id
-               WHERE rr.pacemaker_id = p.id AND e.status = 'available' AND rr.status = 'available'
+               WHERE rr.pacemaker_id = p.id AND e.status = 'available' AND rr.status = 'available' AND rr.time_confirmed
            )
            FROM pacemakers p WHERE p.id = ANY(%s)""", (pacemaker_ids,),
     )
@@ -324,7 +327,7 @@ def load_registry(
             WHERE e.status = 'available' AND {_recent_event('e')} AND EXISTS (
                 SELECT 1
                 FROM race_results AS rr
-                WHERE rr.event_id = e.id AND rr.status = 'available'
+                WHERE rr.event_id = e.id AND rr.status = 'available' AND rr.time_confirmed
             )
             ORDER BY lower(e.name), e.id
             """
@@ -406,23 +409,65 @@ def check_result_event(result: RaceResult, event: RegistryEvent):
             f"{format_distance(event.distance_km)} км. Сначала завершите ввод этой дистанции, "
             "затем добавьте другую отдельно."
         )
-    if result.source_event_id != event.source_event_id:
+    match = _matches_event_details(event, result) if isinstance(result, ManualResult) else _matches_manual_event(event, result)
+    if result.source_event_id != event.source_event_id and not match:
         raise ValueError("Результат относится к другому соревнованию.")
 
 
-def save_race_result(result: RaceResult, target_time: str, account=None, *, event_id=None) -> ResultImport:
+def _matches_event_details(event, result):
+    return (event.held_on is not None and event.held_on == result.held_on
+            and event.distance_km == result.event_distance
+            and (not event.city or not result.city or name_key(event.city) == name_key(result.city))
+            and name_key(event.name.removesuffix(f' · {format_distance(event.distance_km)} км'))
+            == name_key(result.event_name))
+
+
+def _matches_manual_event(event, result):
+    return (event.source_event_id.startswith('manual:') and not isinstance(result, ManualResult)
+            and _matches_event_details(event, result))
+
+
+def _manual_match(connection, event_id, normalized_name):
+    names = tuple(map(name_key, normalized_name))
+    matches = [
+        (result_id, chip_time, target_time)
+        for result_id, chip_time, target_time, last, first in connection.execute(
+            f"""SELECT rr.id, rr.chip_time, rr.target_time, {PACEMAKER_NAMES} FROM race_results rr
+                JOIN pacemakers p ON p.id = rr.pacemaker_id
+                WHERE rr.event_id = %s AND rr.is_manual AND rr.source_url = ''""", (event_id,),
+        ) if (name_key(last), name_key(first)) == names
+    ]
+    if len(matches) > 1:
+        raise ValueError("Для этого пейсмейкера найдено несколько ручных записей.")
+    return matches[0] if matches else None
+
+
+def get_manual_import_match(event, result):
+    with connect_database() as connection:
+        names = normalize_name(*_split_athlete_name(result.athlete_name), read_name_rules(connection))
+        return _manual_match(connection, event.id, names)
+
+
+def save_race_result(result: RaceResult, target_time: str, account=None, *, event_id=None,
+                     complete_manual_id=None) -> ResultImport:
     """Create a draft for a web import and serialize writes by competition."""
     target_time = normalize_target_time(target_time)
     last_name, first_name = _split_athlete_name(result.athlete_name)
     checkpoints = [asdict(checkpoint) for checkpoint in result.checkpoints]
     distance = result.event_distance
     target_time_type = _target_time_type_from_target_time(target_time)
+    manual = isinstance(result, ManualResult)
 
     with connect_database() as connection:
+        if manual or complete_manual_id is not None:
+            if not account or not connection.execute(
+                'SELECT id FROM accounts WHERE id = %s AND is_admin FOR SHARE', (account.id,),
+            ).fetchone():
+                raise PermissionError("Ручные результаты может сохранить только администратор.")
         connection.execute('LOCK TABLE pacemaker_name_rules IN SHARE MODE')
+        # Serialize imports from the same competition, including existing drafts.
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 32))", (result.source_event_id,))
         if event_id is None:
-            # Serialize creation across distances of the same source competition.
-            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 32))", (result.source_event_id,))
             event = _find_import_event(connection, result, account, lock=True)
             if event is None:
                 event_id, = connection.execute(
@@ -450,22 +495,58 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
             event = _get_event(connection, event.id)
 
         normalized = normalize_name(last_name, first_name, read_name_rules(connection))
-        pacemaker_id = connection.execute(
-            """INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name)
-               VALUES (%s, %s, %s, %s)
-               ON CONFLICT ((lower(btrim(last_name))), (lower(btrim(first_name))))
-               DO UPDATE SET normalized_last_name = COALESCE(pacemakers.normalized_last_name, EXCLUDED.normalized_last_name),
-                             normalized_first_name = COALESCE(pacemakers.normalized_first_name, EXCLUDED.normalized_first_name)
-               RETURNING COALESCE(merged_into_id, id)""",
-            (last_name, first_name, *normalized),
-        ).fetchone()[0]
+        if not manual:
+            match = _manual_match(connection, event.id, normalized)
+            if match or complete_manual_id is not None:
+                if match is None and connection.execute(
+                    """SELECT 1 FROM race_results WHERE id = %s AND event_id = %s AND source_participant_id = %s""",
+                    (complete_manual_id, event.id, result.source_participant_id),
+                ).fetchone():
+                    return ResultImport(event, False)
+                if not match or complete_manual_id != match[0]:
+                    raise ValueError("Найдена ручная запись. Откройте предпросмотр, чтобы дополнить её из протокола.")
+                if connection.execute(
+                    'SELECT 1 FROM race_results WHERE source_participant_id = %s', (result.source_participant_id,),
+                ).fetchone():
+                    raise ValueError("Этот результат уже добавлен из протокола.")
+                connection.execute(
+                    """UPDATE race_results SET source_participant_id = %s, source_url = %s,
+                           checkpoints = CASE WHEN %s OR chip_time <> %s THEN %s ELSE checkpoints END,
+                           chip_time = %s, pace = %s, time_confirmed = true WHERE id = %s""",
+                    (result.source_participant_id, result.source_url, bool(checkpoints), result.chip_time,
+                     Jsonb(checkpoints), result.chip_time, result.pace, match[0]),
+                )
+                return ResultImport(_attach_import_source(connection, event, result), True)
+        pacemaker_id = result.pacemaker_id if manual else None
+        if pacemaker_id is not None:
+            row = connection.execute(
+                'SELECT COALESCE(merged_into_id, id) FROM pacemakers WHERE id = %s FOR SHARE', (pacemaker_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Пейсмейкер не найден. Выберите профиль заново.")
+            pacemaker_id = row[0]
+        else:
+            pacemaker_id = connection.execute(
+                """INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name)
+                   VALUES (%s, %s, %s, %s)
+                   ON CONFLICT ((lower(btrim(last_name))), (lower(btrim(first_name))))
+                   DO UPDATE SET normalized_last_name = COALESCE(pacemakers.normalized_last_name, EXCLUDED.normalized_last_name),
+                                 normalized_first_name = COALESCE(pacemakers.normalized_first_name, EXCLUDED.normalized_first_name)
+                   RETURNING COALESCE(merged_into_id, id)""",
+                (last_name, first_name, *normalized),
+            ).fetchone()[0]
+        if manual and connection.execute(
+            'SELECT 1 FROM race_results WHERE event_id = %s AND pacemaker_id = %s', (event.id, pacemaker_id),
+        ).fetchone():
+            return ResultImport(event, False)
         inserted = connection.execute(
             """INSERT INTO race_results (pacemaker_id, event_id, source_participant_id, source_url,
-                      distance_km, chip_time, pace, target_time, checkpoints)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                      distance_km, chip_time, pace, target_time, checkpoints, is_manual, time_source, time_confirmed)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT (source_participant_id) DO NOTHING RETURNING id""",
             (pacemaker_id, event.id, result.source_participant_id, result.source_url, distance,
-             result.chip_time, result.pace, target_time, Jsonb(checkpoints)),
+             result.chip_time, result.pace, target_time, Jsonb(checkpoints),
+             manual, result.time_source if manual else None, result.time_confirmed if manual else True),
         ).fetchone()
         if not inserted:
             duplicate_event_id = connection.execute(
@@ -475,7 +556,16 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
             connection.rollback()
             if duplicate_event_id != event.id:
                 raise ValueError("Этот результат уже добавлен к другому соревнованию.")
+        elif not manual:
+            event = _attach_import_source(connection, event, result)
         return ResultImport(event, inserted is not None)
+
+
+def _attach_import_source(connection, event, result):
+    if _matches_manual_event(event, result):
+        connection.execute('UPDATE events SET source_event_id = %s WHERE id = %s', (result.source_event_id, event.id))
+        return replace(event, source_event_id=result.source_event_id)
+    return event
 
 
 def _target_time_type_from_target_time(target_time: str) -> str | None:
@@ -564,6 +654,19 @@ def _find_import_event(connection, result, account, *, lock=False):
     )
     if rows:
         return _event_from_row(rows[0])
+    if result.held_on:
+        manual = isinstance(result, ManualResult)
+        linkable = "" if manual else "AND e.source_event_id LIKE 'manual:%%'"
+        same_day_events = _read_rows(connection,
+            f"""SELECT {EVENT_FIELDS} FROM events e WHERE e.held_on = %s AND e.distance_km = %s
+                {linkable} ORDER BY e.id""" + (" FOR UPDATE" if lock else ""),
+            (result.held_on, result.event_distance),
+        )
+        matches = [event for row in same_day_events if _matches_event_details(event := _event_from_row(row), result)]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError("Найдено несколько соревнований с тем же названием и датой.")
     if account is not None:
         draft = connection.execute(
             """SELECT distance_km FROM events WHERE source_event_id = %s AND captain_account_id = %s
@@ -581,6 +684,19 @@ def _find_import_event(connection, result, account, *, lock=False):
 def get_event_for_import(result: RaceResult, account=None) -> RegistryEvent | None:
     with connect_database() as connection:
         return _find_import_event(connection, result, account)
+
+
+def manual_result_choices():
+    with connect_database() as connection:
+        pacemakers = connection.execute(
+            f"""SELECT p.id, {PACEMAKER_NAMES} FROM pacemakers p WHERE {PUBLIC_PACEMAKER}
+                ORDER BY lower({DISPLAY_LAST_NAME}), lower({DISPLAY_FIRST_NAME}), p.id"""
+        ).fetchall()
+        events = tuple(_event_from_row(row) for row in _read_rows(connection,
+            f"""SELECT {EVENT_FIELDS} FROM events e WHERE e.status IN ('available', 'draft')
+                ORDER BY COALESCE(e.held_on, e.created_at::date) DESC, lower(e.name), e.id"""
+        ))
+        return pacemakers, events
 
 
 def get_sibling_distances(event: RegistryEvent, account=None):
@@ -636,11 +752,11 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
     teams = []
     for event in events.values():
         performances = grouped[event.id]
-        count = len(performances)
+        scores = [result.rating for result in performances if result.time_confirmed]
         teams.append(replace(
             event,
-            result_count=count,
-            team_rating=sum(result.rating for result in performances) / count if event.is_public and count else None,
+            result_count=len(performances),
+            team_rating=sum(scores) / len(scores) if event.is_public and scores else None,
             participant_count=len({result.pacemaker_id for result in performances}),
         ))
     return tuple(teams)

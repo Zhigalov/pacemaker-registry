@@ -2,6 +2,7 @@
 {% from '_visibility_control.html' import visibility_control %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
+<script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
 {% if draft_settings and not signed_in_account.is_admin %}
 <link rel="stylesheet" href="{{ asset_url('support.css') }}">
 <script src="{{ asset_url('support.js') }}" defer></script>

@@ -58,6 +58,8 @@ class RegistryCard:
     hidden_reason: str | None = field(default=None, kw_only=True)
     event_status: EventStatus = field(default=EventStatus.AVAILABLE, kw_only=True)
     event_hidden_reason: str | None = field(default=None, kw_only=True)
+    is_manual: bool = field(default=False, kw_only=True)
+    time_confirmed: bool = field(default=True, kw_only=True)
 
     @property
     def visibility_status(self) -> EventStatus:
@@ -102,6 +104,7 @@ class RegistryResult(RegistryCard):
     checkpoints: tuple[dict[str, str], ...]
     finish_deviation: int = 0
     pace_markers: tuple[dict[str, Any], ...] = ()
+    time_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% from '_visibility_control.html' import visibility_control %}
+{% from '_icons.html' import manual_badge %}
 {% block title %}{{ details.athlete_name }} · {{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
+<script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
 <script src="{{ asset_url('result-markers.js') }}" defer></script>
 <script src="{{ asset_url('rating-models.js') }}" defer></script>
 <script src="{{ asset_url('chart-utils.js') }}" defer></script>
@@ -16,6 +18,7 @@
   <a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>
   <div class="event-title-row">
     <h1>{{ details.athlete_name }}</h1>
+    {% if result.is_manual %}{{ manual_badge(focusable=true) }}{% endif %}
     {% if result.visibility_status != 'available' %}<span class="event-status event-status--{{ result.visibility_status.value }}">{{ result.visibility_status.label }}</span>{% endif %}
   </div>
   <p class="event-meta">
@@ -28,6 +31,7 @@
     {% if source_event_url %}<a class="quiet-link" href="{{ source_event_url }}" target="_blank" rel="noopener noreferrer">Старт у организатора <span aria-hidden="true">↗</span></a>{% endif %}
     {% if source_url %}<a class="quiet-link" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Результат у организатора <span aria-hidden="true">↗</span></a>{% endif %}
   </nav>
+  {% if result.is_manual %}<p class="event-note">Источник времени · {{ result.time_source }}</p>{% endif %}
 </header>
 <section class="event-editor" aria-label="Показатели выступления">
   {% if saved %}<p class="success-message success-message--compact" role="status">Настройки финиша сохранены.</p>{% endif %}
@@ -74,17 +78,19 @@
     {% if ideal_finish_time_display %}
     <div><dt>Идеальное время финиша</dt><dd>{{ ideal_finish_time_display }}</dd></div>
     {% endif %}
-    <div><dt>Факт · чип-тайм</dt><dd>{{ result.chip_time }}</dd></div>
+    <div><dt>{{ 'Время финиша' if result.is_manual else 'Факт · чип-тайм' }}</dt><dd>{{ result.chip_time }}</dd></div>
     <div><dt>Отклонение финиша</dt><dd>{{ result.time_difference }}</dd></div>
     <div><dt>Целевой темп</dt><dd>{{ result.target_pace }}</dd></div>
     <div><dt>Фактический темп</dt><dd>{{ result.actual_pace }}</dd></div>
   </dl>
+  {% if result.time_confirmed %}
   <div class="result-scorecards">
     <div style="{{ result.finish_rating | rating_color }}"><span>Финиш</span><strong>{{ '%.1f'|format(result.finish_rating)|replace('.', ',') }}<small> / 10</small></strong></div>
     <div {% if result.splits_rating is not none %}style="{{ result.splits_rating | rating_color }}"{% endif %}><span>Темп на отрезках</span><strong>{% if result.splits_rating is not none %}{{ '%.1f'|format(result.splits_rating)|replace('.', ',') }}<small> / 10</small>{% else %}—{% endif %}</strong></div>
     <div style="{{ result.rating | rating_color }}"><span>Итог</span><strong>{{ '%.1f'|format(result.rating)|replace('.', ',') }}<small> / 10</small></strong></div>
   </div>
   <p class="event-note">{% if not event.splits_enabled %}Учёт отсечек выключен для этого соревнования: итог равен оценке за финиш.{% elif result.splits_rating is none %}Недостаточно данных по отсечкам для оценки темпа: итог равен оценке за финиш.{% else %}Итог: 60% финиш + 40% темп. Оценки темпа взвешены по длине отрезков.{% endif %}</p>
+  {% else %}<p class="event-note">Время не подтверждено. Выступление показано без оценки.</p>{% endif %}
 </section>
 <section class="event-editor result-checkpoints" aria-labelledby="checkpoints-title">
   <h2 id="checkpoints-title">Все контрольные точки <span class="event-note">· {{ result.checkpoints|length }}</span></h2>
@@ -100,6 +106,7 @@
   </div>
   {% else %}<p>В источнике нет сохранённых контрольных точек.</p>{% endif %}
 </section>
+{% if result.time_confirmed %}
 <section class="event-editor result-rating-preview" data-rating-widget aria-labelledby="finish-chart-title">
   <h2 id="finish-chart-title">Оценка за финиш</h2>
   <p class="event-note">Действующая шкала этого соревнования · только просмотр. Ваше отклонение: {{ result.time_difference }}, оценка: {{ '%.1f'|format(result.finish_rating)|replace('.', ',') }}.</p>
@@ -117,6 +124,7 @@
   {% if result.pace_markers %}<p class="event-note">Метки подписаны километром окончания отрезка. Наведите, нажмите или выберите подпись клавишей Tab, чтобы увидеть отклонение и балл. Минус — быстрее целевого темпа, плюс — медленнее.</p>{% endif %}
   {% if result.pace_markers|length < result.checkpoints|length %}<p class="event-note">Отсечки без корректного темпа или длины отрезка не нанесены на график.</p>{% endif %}
 </section>
+{% endif %}
 {% endif %}
 <a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>
 {% endblock %}

@@ -1,7 +1,8 @@
+  {% from '_icons.html' import manual_badge %}
   <ul class="draft-results">
     {% for entry in team_results %}
     <li>
-      <a href="/results/{{ entry.id }}">{{ entry.last_name }} {{ entry.first_name }}{% if entry.status == 'hidden' %}
+      <a href="/results/{{ entry.id }}">{{ entry.last_name }} {{ entry.first_name }}{% if entry.is_manual %} {{ manual_badge() }}{% endif %}{% if entry.status == 'hidden' %}
         <span class="event-status event-status--hidden" title="{{ entry.hidden_reason }}">Скрыто</span>{% endif %}</a>
       <span>{{ entry.card().distance_km }} км</span>
       <span>Флаг <strong>{{ entry.target_time | flag_time }}</strong></span>

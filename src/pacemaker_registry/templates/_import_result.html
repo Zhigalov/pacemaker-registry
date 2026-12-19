@@ -8,10 +8,25 @@
       </div>
     </div>
 
-    <form class="save-result-form" method="post" action="/results">
+    <form class="save-result-form" method="post" action="{{ '/add/manual' if manual_entry else '/results' }}">
+      {% if manual_entry %}
+        <input type="hidden" name="intent" value="save">
+        {% for key, value in values.items() if key != 'target_time' %}
+          <input type="hidden" name="{{ key }}" value="{{ value }}">
+        {% endfor %}
+        {% for distance, time in rows %}
+          <input type="hidden" name="split_distance" value="{{ distance }}">
+          <input type="hidden" name="split_time" value="{{ time }}">
+        {% endfor %}
+      {% else %}
       {% if event %}<input type="hidden" name="event_id" value="{{ event.id }}">{% endif %}
       <input type="hidden" name="result_url" value="{{ result.source_url }}">
       <input type="hidden" name="target_time_format" value="duration">
+      {% if manual_match %}
+        <input type="hidden" name="complete_manual_id" value="{{ manual_match[0] }}">
+        <p class="event-note">Найдена <a href="/results/{{ manual_match[0] }}">ручная запись</a> с финишем {{ manual_match[1] }}. Данные из протокола обновят её финиш и отсечки. Время на флаге сохранится.</p>
+      {% endif %}
+      {% endif %}
 
       <div class="result-heading">
         <div>
@@ -26,9 +41,9 @@
           {% endif %}
         </div>
         <div class="result-heading-actions">
-          <a class="source-link" href="{{ result.source_url }}" target="_blank" rel="noreferrer">Открыть источник ↗</a>
+          {% if result.source_url %}<a class="source-link" href="{{ result.source_url }}" target="_blank" rel="noreferrer">Открыть источник ↗</a>{% endif %}
           {% if signed_in_account %}
-          <button class="button button--primary" type="submit">{% if event and not event.is_draft %}Добавить результат{% else %}Добавить в черновик{% endif %}</button>
+          <button class="button button--primary" type="submit">{% if manual_match %}Дополнить из протокола{% elif event and not event.is_draft %}Добавить результат{% else %}Добавить в черновик{% endif %}</button>
           {% else %}
           <a class="button button--primary" href="/auth/yandex">Войти, чтобы сохранить</a>
           {% endif %}
@@ -41,7 +56,7 @@
           <dd>{{ result.distance_km }} <span>км</span></dd>
         </div>
         <div>
-          <dt>Чип-тайм</dt>
+          <dt>{{ 'Время финиша' if manual_entry else 'Чип-тайм' }}</dt>
           <dd>{{ result.chip_time }}</dd>
         </div>
         <div class="target-time-fact">
@@ -57,10 +72,11 @@
               value="{{ result.target_time | flag_time }}"
               placeholder="27:30"
               required
+              {% if manual_match %}readonly{% endif %}
               aria-describedby="target-time-hint"
             >
           </dd>
-          <p id="target-time-hint">Можно исправить: ММ:СС (27:30) или ЧЧ:ММ:СС (1:12:30).</p>
+          <p id="target-time-hint">{{ 'Время из ручной записи.' if manual_match else 'Можно исправить: ММ:СС (27:30) или ЧЧ:ММ:СС (1:12:30).' }}</p>
         </div>
         <div>
           <dt>Фактический темп</dt>

@@ -306,7 +306,7 @@ h1 {
 
 .form-row { display: flex; gap: 0.65rem; }
 
-input {
+input, .manual-result-form textarea {
   min-width: 0;
   min-height: 3rem;
   flex: 1;
@@ -1074,6 +1074,8 @@ div.result-summary:hover { transform: none; box-shadow: none; }
 
 .result-score--total { box-shadow: inset 0 0 0 1px currentColor; }
 .result-summary-ratings small { color: inherit !important; font-size: .65rem; }
+.result-unrated { grid-column: 1 / -1; color: var(--muted); }
+.manual-result-badge { display: inline-flex; align-items: center; flex: none; color: var(--accent); vertical-align: middle; }
 .result-score--missing { --rating-color: var(--placeholder); --rating-bg: var(--surface-subtle); }
 .result-summary--unpublished .result-summary-ratings > span {
   background: var(--accent-soft);
@@ -1401,7 +1403,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .pace-editor-heading .event-note { margin: .25rem 0 0; }
 .pace-editor-controls { display: flex; align-items: center; gap: .75rem; max-width: 100%; }
 .pace-editor-controls .splits-toggle { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin: 0; cursor: pointer; }
-.splits-toggle input { width: 1.15rem; height: 1.15rem; min-height: 0; flex: 0 0 1.15rem; margin: 0; padding: 0; accent-color: var(--accent); }
+.splits-toggle input, .manual-result-form input[type="checkbox"] { width: 1.15rem; height: 1.15rem; min-height: 0; flex: 0 0 1.15rem; margin: 0; padding: 0; accent-color: var(--accent); }
 .pace-editor-controls .button { flex-shrink: 0; padding: .55rem .8rem; }
 .pace-settings { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pace-settings:disabled { opacity: .58; filter: grayscale(1); pointer-events: none; }
@@ -1540,6 +1542,18 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .visibility-control .flag-editor-controls > div { flex: 1 1 13rem; }
 .visibility-control input { width: 100%; }
 .visibility-control .event-note { overflow-wrap: anywhere; }
+.manual-result-form { display: grid; gap: .85rem; }
+.manual-result-form label { display: grid; gap: .3rem; min-width: 0; color: var(--muted); font-size: .85rem; font-weight: 650; }
+.manual-result-form label[hidden] { display: none; }
+.manual-result-form input:not([type="checkbox"]), .manual-result-form textarea { width: 100%; }
+.manual-result-form textarea { resize: vertical; }
+.manual-result-form .profile-checkbox { display: flex; align-items: center; gap: .5rem; color: var(--ink); }
+.manual-result-form .flag-editor, .manual-result-form .event-note { margin: 0; }
+.manual-result-form > .button { justify-self: start; }
+.manual-result-fields { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.manual-checkpoint { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: .5rem; margin-bottom: .5rem; }
+.manual-checkpoint > label { min-width: 0; }
+.manual-checkpoint > button { padding-inline: .8rem; }
 .event-format-icon { display: inline-flex; align-items: center; justify-content: center; gap: .22rem; font-variant-numeric: tabular-nums; }
 .event-status--outdated, .event-format-icon--off { background: var(--surface-subtle); color: var(--muted); }
 .event-format-icon--off { position: relative; }

@@ -38,6 +38,9 @@ class ScoredResult:
     ideal_finish_time: str | None = None
     status: ResultStatus = ResultStatus.AVAILABLE
     hidden_reason: str | None = None
+    is_manual: bool = False
+    time_source: str | None = None
+    time_confirmed: bool = True
 
     @property
     def is_public(self) -> bool:
@@ -63,6 +66,7 @@ class ScoredResult:
             self.rating, splits_enabled=self.event.splits_enabled, ideal_finish_time=self.ideal_finish_time,
             status=self.status, hidden_reason=self.hidden_reason, event_status=self.event.status,
             event_hidden_reason=self.event.hidden_reason,
+            is_manual=self.is_manual, time_confirmed=self.time_confirmed,
         )
 
     def details(self) -> RegistryResult:
@@ -70,6 +74,7 @@ class ScoredResult:
             **asdict(self.card()), target_pace=format_pace(self.target_seconds, self.distance) + " /км",
             actual_pace=self.actual_pace, time_difference=_format_time_difference(self.score.finish_deviation),
             checkpoints=self.checkpoints, finish_deviation=self.score.finish_deviation,
+            time_source=self.time_source,
             pace_markers=tuple({"label": str(point.get("distance_km", "?")) + " км",
                                "deviation": deviation, "score": score}
                               for point, _, deviation, score in self.segments),

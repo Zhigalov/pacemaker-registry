@@ -1,3 +1,7 @@
 {% macro icon(name) -%}
 <svg class="result-icon" aria-hidden="true" focusable="false"><use href="/static/result-icons.svg#{{ name }}"/></svg>
 {%- endmacro %}
+
+{% macro manual_badge(focusable=false) -%}
+<span class="manual-result-badge" data-tooltip="Добавлено вручную"{% if focusable %} tabindex="0"{% endif %}>{{ icon('manual') }}<span class="visually-hidden">Добавлено вручную</span></span>
+{%- endmacro %}

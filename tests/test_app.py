@@ -16,6 +16,7 @@ pytestmark = pytest.mark.usefixtures("admin_session")
 @pytest.fixture(autouse=True)
 def event_lookup(monkeypatch):
     monkeypatch.setattr("pacemaker_registry.main.get_event_for_import", lambda *_: None)
+    monkeypatch.setattr("pacemaker_registry.main.get_manual_import_match", lambda *_: None)
 
 
 @pytest.fixture
