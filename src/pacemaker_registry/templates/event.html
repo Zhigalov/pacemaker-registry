@@ -28,43 +28,54 @@
 {% endmacro %}
 {% block before_main %}{% if notice == 'added' %}<span hidden data-analytics-goal="result_saved"></span>{% elif result %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
 {% block content %}
-<section class="event-heading">
-  <p class="eyebrow"><a href="{{ '/events?status=outdated' if event.is_outdated else '/events?status=' ~ event.status.value if event.status in ('draft', 'pending_review') else '/events' }}">Соревнования</a>{% if can_edit_event and event.is_public %} / Настройки{% endif %}</p>
+<header class="event-heading competition-heading">
+  <a class="quiet-link result-back" href="{{ '/events?status=outdated' if event.is_outdated else '/events?status=' ~ event.status.value if event.status in ('draft', 'pending_review') else '/events' }}"><span aria-hidden="true">←</span> Соревнования</a>
   <div class="event-title-row"><h1>{{ event.name }}</h1><span class="event-status event-status--{{ event.status.value }}">{{ event.status_label }}</span></div>
-  {% if event.event_date or event.city or event.organizer_name %}
-  <p class="event-note event-meta">{% include '_event_metadata.html' %}</p>
-  {% endif %}
-  {% if siblings %}
-  <p class="event-note event-meta">Другие дистанции
-    {% for id, distance in siblings %}<a class="quiet-link" href="/events/{{ id }}">{{ distance | format_distance }} км</a>{% endfor %}
+  {% if event.event_date or event.city or event.organizer_name or event.is_public %}
+  <p class="event-note event-meta">
+    {% include '_event_metadata.html' %}
+    {% if event.is_public %}
+    <span>На флаге <strong>{{ {'sub_minute': 'саб-минута', 'round': 'ровное время'}.get(event.target_time_type, 'время не задано') }}</strong></span>
+    {% endif %}
   </p>
   {% endif %}
-  {% if event.is_public %}
-  <p>Время на флаге: <strong>{% if event.target_time_type == 'sub_minute' %}саб-минута · 1:29, 1:34, 1:39{% elif event.target_time_type == 'round' %}ровное · 1:30, 1:35, 1:40{% else %}ещё не определено{% endif %}</strong></p>
-  {% if event.is_outdated %}
-  <p class="event-note">Соревнование старше года. Результаты доступны в истории выступлений.</p>
-  <a class="quiet-link" href="#team">Результаты соревнования →</a>
-  {% else %}
-  <a class="quiet-link" href="/?event_id={{ event.id }}">Результаты соревнования →</a>
+  {% if siblings or event.is_public %}
+  <nav class="competition-navigation" aria-label="Навигация по соревнованию">
+    {% if siblings %}
+    <div class="competition-distances">
+      <span class="event-note">Другие дистанции</span>
+      {% for id, distance in siblings %}<a class="quiet-link" href="/events/{{ id }}">{{ distance | format_distance }} км</a>{% endfor %}
+    </div>
+    {% endif %}
+    {% if event.is_public %}
+    <div class="competition-links">
+      {% if can_edit_event %}<a class="quiet-link" href="#event-settings">Настройки</a>{% endif %}
+      <a class="quiet-link competition-results" href="{{ '#team' if event.is_outdated else '/?event_id=' ~ event.id }}">Результаты <span aria-hidden="true">→</span></a>
+    </div>
+    {% endif %}
+  </nav>
   {% endif %}
-  {% endif %}
-  {% if signed_in_account and signed_in_account.is_admin and event.status in ('available', 'hidden') %}
-    {{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', event.status == 'hidden', event.hidden_reason) }}
-  {% endif %}
-</section>
+</header>
 {% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
 {% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
 {% if can_change_organizer %}
-<form class="event-editor event-organizer-editor" method="post" action="/events/{{ event.id }}/organizer">
-  <h2><label for="event-organizer">Организатор</label></h2>
-  <div class="form-row">
-    {{ organizer_suggest(organizer_input, organizer_choices) }}
-    <button class="button button--primary" type="submit">Сохранить</button>
-  </div>
-</form>
+<section class="event-editor event-management" id="event-settings" aria-label="Настройки соревнования">
+  <form class="event-organizer-editor" method="post" action="/events/{{ event.id }}/organizer">
+    <h2><label for="event-organizer">Организатор</label></h2>
+    <div class="form-row">
+      {{ organizer_suggest(organizer_input, organizer_choices) }}
+      <button class="button button--primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+  {{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', false, none) }}
+</section>
+{% elif event.status == 'hidden' and signed_in_account and signed_in_account.is_admin %}
+<section class="event-editor event-management" aria-label="Видимость соревнования">
+  {{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', true, event.hidden_reason) }}
+</section>
 {% endif %}
 {% if event.status in ('draft', 'pending_review') %}
 {% set current_step = 2 if draft_settings else 1 if event.is_draft else 3 %}
@@ -83,6 +94,7 @@
 </ol>
 {% endif %}
 {% if event.is_outdated or event.status == 'hidden' %}
+  {% if event.is_outdated %}<p class="event-note">Соревнование старше года. Результаты доступны в истории выступлений.</p>{% endif %}
   {% include '_draft_team.html' %}
 {% endif %}
 {% if event.status in ('draft', 'pending_review') and not draft_settings %}
@@ -126,7 +138,7 @@
 {% endif %}
 {% if can_edit_event %}
 {% set rating_tag = 'section' if event.is_draft else 'form' %}
-<{{ rating_tag }} class="event-editor"{% if not event.is_draft %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
+<{{ rating_tag }} class="event-editor"{% if not event.is_draft %}{% if not can_change_organizer %} id="event-settings"{% endif %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
   <div class="event-editor-heading">
     <div><h2>Оценка за финиш</h2><p>Перетащите точки на графике или задайте значения в полях.</p></div>
     {% if draft_settings %}

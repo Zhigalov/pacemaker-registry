@@ -1347,6 +1347,21 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .event-heading { margin: 2rem 0; }
 .event-heading h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); line-height: 1.25; }
 .event-heading p { color: var(--muted); }
+.event-heading.competition-heading { margin-block: 1.15rem .9rem; }
+.competition-heading .event-title-row { margin-top: .4rem; }
+.competition-heading .event-meta { gap: .2rem .8rem; margin-top: .35rem; }
+.competition-heading .event-meta a { font-size: inherit; }
+.competition-heading .event-meta strong { color: var(--ink-soft); }
+.competition-navigation, .competition-distances, .competition-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .65rem;
+}
+.competition-navigation { margin-top: .65rem; padding-top: .4rem; border-top: 1px solid var(--line); }
+.competition-navigation a { padding-block: .25rem; }
+.competition-links { margin-inline-start: auto; }
+.competition-results { font-weight: 760; }
 .event-editor { border: 1px solid var(--line); border-radius: 20px; background: #fff; padding: 1.5rem; }
 .error-page { margin-top: clamp(1.25rem, 4vw, 3rem); }
 .error-page h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.45rem); }
@@ -1669,8 +1684,16 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .moderation-progress { margin-bottom: .85rem; }
 .moderation-progress p:last-child { margin-bottom: 0; }
 .moderation-progress .button { white-space: nowrap; }
-.draft-metadata, .event-organizer-editor { margin-bottom: .85rem; }
+.draft-metadata, .event-management { margin-bottom: .85rem; }
 .event-organizer-editor { display: grid; gap: .55rem; }
+.event-management > details.visibility-control {
+  max-width: none;
+  margin-bottom: 0;
+  padding-top: .65rem;
+  border-top: 1px solid var(--line);
+}
+.event-management .flag-editor-controls { max-width: 32rem; }
+.event-management > form.visibility-control { margin-top: 0; }
 .draft-metadata-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
