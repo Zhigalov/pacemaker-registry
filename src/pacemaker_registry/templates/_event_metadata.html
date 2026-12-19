@@ -2,3 +2,4 @@
 <span>{% if not event.held_on %}Добавлено {% endif %}<time datetime="{{ event.event_date.isoformat() }}">{{ event.event_date.strftime('%d.%m.%Y') }}</time></span>
 {% endif %}
 {% if event.city %}<span>{{ event.city }}</span>{% endif %}
+{% if event.organizer_name %}<a class="quiet-link" href="/events?status=all&amp;organizer_id={{ event.organizer_id }}">{{ event.organizer_name }}</a>{% endif %}

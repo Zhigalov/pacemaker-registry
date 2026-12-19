@@ -39,6 +39,7 @@ class RaceResult:
     source_url: str
     held_on: date | None = None
     city: str | None = None
+    organizer: str | None = None
 
     @property
     def event_distance(self) -> Decimal:

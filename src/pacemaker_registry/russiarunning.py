@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime
+from html import unescape
 import re
 from dataclasses import dataclass
 from decimal import Decimal
@@ -10,6 +11,7 @@ from uuid import UUID
 import httpx
 
 from pacemaker_registry.times import format_distance
+from pacemaker_registry.names import name_key
 from pacemaker_registry.imports import (
     InvalidResultUrl, ResultImportError, Checkpoint, RaceResult, guess_target_time,
 )
@@ -17,6 +19,25 @@ from pacemaker_registry.imports import (
 
 RUSSIA_RUNNING_ORIGIN = "https://results.russiarunning.com"
 SLUG_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+ORGANIZER_NAME = re.compile(
+    r"<h4>\s*Информация об организаторе\s*</h4>\s*"
+    r'<div class="row">\s*<div[^>]*>\s*<label>\s*Наименование\s*</label>\s*</div>\s*'
+    r"<div[^>]*>\s*<span>\s*([^<>]+?)\s*</span>",
+)
+ORGANIZER_ALIASES = {
+    'ооо комрадс': 'ООО «Комрадс»',
+    'ооо «агентство спортивного маркетинга «новый спорт»': 'Timerman',
+    'ано "цопсм" "волгамэн"': 'VOLGAMAN',
+    'ассоциация "петербургский спорт"': 'Ассоциация «Петербургский спорт»',
+    'мау до "сш "спартак" г. перми': 'Спортивная школа «Спартак» (Пермь)',
+    'ано цпсм уфимский марафон': 'АНО «Уфимский марафон»',
+    'ооо "космический марафон"': 'ООО «Космический марафон»',
+    'рейтинг спорт ано': 'АНО «Рейтинг Спорт»',
+    'линия жизни': 'Фонд «Линия жизни»',
+    '"мир бега"': 'Мир бега',
+}
+
+
 @dataclass(frozen=True, slots=True)
 class ParticipantLink:
     event_code: str
@@ -65,6 +86,8 @@ def parse_result_payloads(
     event: dict[str, Any],
     options: dict[str, Any],
     profile: dict[str, Any],
+    *,
+    organizer: str | None = None,
 ) -> RaceResult:
     race = next(
         (item for item in event.get("races", []) if item.get("code") == link.race_code),
@@ -145,6 +168,7 @@ def parse_result_payloads(
         source_url=link.source_url,
         held_on=_event_date(event.get("beginDate")),
         city=city or None,
+        organizer=organizer,
     )
 
 
@@ -189,7 +213,7 @@ async def load_race_result(value: str) -> RaceResult:
             if race is None or not race.get("id") or not event.get("id"):
                 raise ResultImportError("Мероприятие или дистанция не найдены.")
 
-            options_response, profile_response = await asyncio.gather(
+            options_response, profile_response, organizer = await asyncio.gather(
                 client.get(
                     "/api/results/options/get",
                     params={"RaceId": race["id"], "Language": "ru"},
@@ -202,6 +226,7 @@ async def load_race_result(value: str) -> RaceResult:
                         "language": "ru",
                     },
                 ),
+                _load_organizer(client, link.event_code),
             )
             options_response.raise_for_status()
             profile_response.raise_for_status()
@@ -214,7 +239,20 @@ async def load_race_result(value: str) -> RaceResult:
             "Не удалось получить данные от RussiaRunning. Попробуйте ещё раз."
         ) from error
 
-    return parse_result_payloads(link, event, options, profile)
+    return parse_result_payloads(link, event, options, profile, organizer=organizer)
+
+
+async def _load_organizer(client: httpx.AsyncClient, event_code: str) -> str | None:
+    # The results API has no organizer field. The registration page lists the legal organizer.
+    try:
+        response = await client.get(f"https://events.run-rus.com/event/{event_code}", timeout=2.0)
+        if response.is_success and (match := ORGANIZER_NAME.search(response.text)):
+            name = ' '.join(unescape(match[1]).split())
+            if name and len(name) <= 120 and '\0' not in name:
+                return ORGANIZER_ALIASES.get(name_key(name), name)
+    except httpx.HTTPError:
+        pass
+    return None
 
 
 def _pace_value(value: str) -> str:

@@ -1,15 +1,31 @@
+import asyncio
 from datetime import date
 
+import httpx
 import pytest
 
 from pacemaker_registry.imports import Checkpoint, InvalidResultUrl, guess_target_time
-from pacemaker_registry.russiarunning import parse_participant_url, parse_result_payloads
+from pacemaker_registry.russiarunning import _load_organizer, parse_participant_url, parse_result_payloads
 
 
 RESULT_URL = (
     "https://results.russiarunning.com/participant/"
     "Kogalymskiypolumarafon2026/21km/827f5fcd-eaaf-41c0-93d2-ed4fd58de206"
 )
+
+
+def test_organizer_from_registration_page():
+    def registration(request):
+        assert str(request.url) == "https://events.run-rus.com/event/example"
+        return httpx.Response(200, text="""<h4>Информация об организаторе</h4>
+            <div class="row"><div class="col-xs-5"><label>Наименование</label></div>
+            <div class="col-xs-7"><span>ООО КОМРАДС</span></div></div>""")
+
+    async def load():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(registration)) as client:
+            return await _load_organizer(client, "example")
+
+    assert asyncio.run(load()) == "ООО «Комрадс»"
 
 
 def test_parse_participant_url() -> None:

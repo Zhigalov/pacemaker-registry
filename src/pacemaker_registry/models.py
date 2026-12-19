@@ -183,6 +183,8 @@ class RegistryEvent:
     is_outdated: bool = False
     distance_km: Decimal | None = None
     hidden_reason: str | None = None
+    organizer_id: int | None = None
+    organizer_name: str | None = None
 
     @property
     def event_date(self) -> date | None:

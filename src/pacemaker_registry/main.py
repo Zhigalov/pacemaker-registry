@@ -40,6 +40,7 @@ from pacemaker_registry.db import (
     delete_event_draft,
     delete_draft_result,
     get_event_city_options,
+    get_event_organizer_options,
     EventAccessError,
     load_registry,
     save_race_result,
@@ -201,6 +202,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
     try:
         is_admin = _is_admin(request)
         city_choices = get_event_city_options() if draft_settings else ()
+        organizer_choices = get_event_organizer_options() if draft_settings else ()
         team_results = get_event_results(event, include_hidden=is_admin) if (
             (not event.is_public or event.is_outdated) and not draft_settings
         ) else ()
@@ -248,6 +250,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             "draft_settings": draft_settings,
             "draft_metadata": draft_metadata,
             "city_choices": city_choices,
+            "organizer_choices": organizer_choices,
             "draft_defaults": {kind: asdict(default_event_rating(kind)) for kind in ("sub_minute", "round")}
                               if draft_settings else None,
         },
@@ -283,7 +286,7 @@ def about_page(request: Request):
 
 @app.get("/events", response_class=HTMLResponse)
 def events_page(request: Request, status: EventStatus | Literal["all", "current", "outdated"] = "current",
-                deleted: bool = False):
+                deleted: bool = False, organizer_id: Annotated[int | None, Query(gt=0, lt=2**63)] = None):
     account = auth.request_account(request)
     try:
         events = list_events(account, None if status == "all" else status)
@@ -291,10 +294,13 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
         raise HTTPException(503, "Не удалось загрузить соревнования. Попробуйте позже.") from error
     events = sorted(events, key=lambda event: event.event_date or date.min, reverse=True)
     cities = sorted({event.city for event in events if event.city}, key=str.casefold)
+    organizers = {event.organizer_id: event.organizer_name for event in events if event.organizer_name}
     return templates.TemplateResponse(
         request=request, name="events.html",
         context={"events": events, "cities": cities, "status": status, "show_status_filter": account is not None,
-                 "deleted": deleted and account is not None},
+                 "deleted": deleted and account is not None, "organizer_id": organizer_id,
+                 "organizers": sorted(organizers.items(), key=lambda item: item[1].casefold()),
+                 "organizer_in_results": organizer_id in organizers},
     )
 
 
@@ -383,7 +389,7 @@ async def update_draft(request: Request, event_id: int):
     try:
         if int(request.headers.get("content-length", "0")) > support.MAX_FORM_BYTES:
             raise ValueError("Скриншоты слишком большие. Уменьшите их и попробуйте ещё раз.")
-        async with request.form(max_files=support.MAX_FILES, max_fields=26,
+        async with request.form(max_files=support.MAX_FILES, max_fields=27,
                                 max_part_size=support.MAX_FORM_FIELD_BYTES) as fields:
             action = fields.get("action")
             if action not in ("save", "publish", "submit"):
@@ -391,7 +397,7 @@ async def update_draft(request: Request, event_id: int):
             if (action == "publish" and not account.is_admin) or (action == "submit" and account.is_admin):
                 raise HTTPException(403, "Это действие недоступно.")
             metadata = {
-                key: " ".join(str(fields[key]).split()) for key in ("held_on", "city") if key in fields
+                key: " ".join(str(fields[key]).split()) for key in ("held_on", "city", "organizer") if key in fields
             }
             if action == "submit":
                 body = str(fields.get("body", "")).strip()
@@ -430,7 +436,8 @@ async def update_draft(request: Request, event_id: int):
         updated, review_id = await run_in_threadpool(
             save_event_draft, event.id, account, target_time_type,
             action=action, config=config, pace_config=pace_config, splits_enabled=enabled,
-            held_on=held_on, city=city, body=body, finish_guidance=finish_guidance, images=images,
+            held_on=held_on, city=city, organizer=metadata.get("organizer", event.organizer_name),
+            body=body, finish_guidance=finish_guidance, images=images,
         )
     except StarletteHTTPException as exception:
         if exception.status_code != 400:

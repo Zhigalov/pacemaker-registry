@@ -1,5 +1,5 @@
 (() => {
-  const filterKeys = ['city', 'date_from', 'date_to'];
+  const filterKeys = ['city', 'organizer_id', 'date_from', 'date_to'];
   const statusLinks = document.querySelectorAll('.event-status-filter a');
 
   function copyFilters(target, source) {
@@ -25,7 +25,7 @@
   }
   const input = controls.querySelector('#event-search');
   const filters = filterKeys.map(key => controls.querySelector(`[name="${key}"]`));
-  const [city, dateFrom, dateTo] = filters;
+  const [city, organizer, dateFrom, dateTo] = filters;
   const reset = controls.querySelector('[data-events-reset]');
   const sort = controls.querySelector('[data-events-sort]');
   const summary = sort.querySelector('summary');
@@ -47,6 +47,7 @@
     participants: Number(row.dataset.participants),
     rating: Number(row.dataset.teamRating || '-1'),
     city: row.dataset.city,
+    organizerId: row.dataset.organizerId,
     date: row.querySelector('time')?.dateTime || '',
   }));
 
@@ -64,6 +65,7 @@
     for (const event of rows) {
       const { row, name, date } = event;
       row.hidden = (city.value && event.city !== city.value)
+        || (organizer.value && event.organizerId !== organizer.value)
         || (dateFrom.value && (!date || date < dateFrom.value))
         || (dateTo.value && (!date || date > dateTo.value))
         || !words.every(word => name.includes(word));

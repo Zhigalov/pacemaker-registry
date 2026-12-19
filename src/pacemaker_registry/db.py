@@ -1,4 +1,5 @@
 import os
+import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
@@ -181,6 +182,7 @@ def check_database() -> None:
         connection.execute("SELECT m.approved, m.body, m.finish_guidance, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
         connection.execute("SELECT variant, surname, canonical FROM pacemaker_name_rules LIMIT 0")
         connection.execute("SELECT admin_account_id, changed_at FROM visibility_changes LIMIT 0")
+        connection.execute("SELECT e.organizer_id, o.name FROM events e JOIN organizers o ON o.id = e.organizer_id LIMIT 0")
 
 
 def get_pacemaker_profile(pacemaker_id: int, *,
@@ -241,6 +243,11 @@ def _event_city_options(connection):
 def get_event_city_options():
     with connect_database() as connection:
         return _event_city_options(connection)
+
+
+def get_event_organizer_options():
+    with connect_database() as connection:
+        return connection.execute('SELECT id, name FROM organizers ORDER BY lower(name), id').fetchall()
 
 
 def get_profile_choices() -> dict:
@@ -469,6 +476,32 @@ def get_manual_import_match(event, result):
         return _manual_match(connection, event.id, names)
 
 
+def _infer_event_organizer(connection, result):
+    siblings = connection.execute(
+        """SELECT DISTINCT organizer_id FROM events WHERE source_event_id = %s
+           AND organizer_id IS NOT NULL AND status = 'available'""", (result.source_event_id,),
+    ).fetchall()
+    if len(siblings) == 1:
+        return siblings[0][0]
+    if result.organizer:
+        return _profile_choice(connection, 'organizers', result.organizer)
+    if not result.city:
+        return None
+
+    # Reuse an organizer only when the city and the full title (apart from the year) agree.
+    def series_name(title):
+        return name_key(re.sub(r'\b20\d{2}\b', '', title)).rstrip(' -–—')
+
+    name = series_name(result.event_name)
+    previous = {
+        organizer_id for title, organizer_id in connection.execute(
+            """SELECT name, organizer_id FROM events WHERE replace(lower(city), 'ё', 'е') = %s
+               AND organizer_id IS NOT NULL AND status = 'available'""", (name_key(result.city),),
+        ) if name and series_name(title) == name
+    }
+    return next(iter(previous)) if len(previous) == 1 else None
+
+
 def save_race_result(result: RaceResult, target_time: str, account=None, *, event_id=None,
                      complete_manual_id=None) -> ResultImport:
     """Create a draft for a web import and serialize writes by competition."""
@@ -492,13 +525,14 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
             event = _find_import_event(connection, result, account, lock=True)
             if event is None:
                 city = _save_event_city(connection, result.city) if manual else result.city
+                organizer_id = _infer_event_organizer(connection, result)
                 event_id, = connection.execute(
                     """INSERT INTO events (source_event_id, name, distance_km, target_time_type,
-                                           captain_account_id, status, held_on, city)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                                           captain_account_id, status, held_on, city, organizer_id)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                     (result.source_event_id, result.event_name, distance, target_time_type,
                      account.id if account else None, EventStatus.DRAFT if account else EventStatus.AVAILABLE,
-                     result.held_on, city),
+                     result.held_on, city, organizer_id),
                 ).fetchone()
                 event = _get_event(connection, event_id)
         else:
@@ -616,11 +650,13 @@ def _event_from_row(row: dict) -> RegistryEvent:
         held_on=row.get('held_on'), added_on=row.get('added_on'), city=row.get('city'),
         is_outdated=row.get('is_outdated', False),
         distance_km=row.get('distance_km'), hidden_reason=row.get('hidden_reason'),
+        organizer_id=row.get('organizer_id'), organizer_name=row.get('organizer_name'),
     )
 
 
 EVENT_FIELDS = f"""e.id, {EVENT_NAME} AS name, e.distance_km, e.target_time_type, e.rating_config, e.pace_rating_config,
                   e.splits_enabled, e.captain_account_id, e.status, e.hidden_reason, e.source_event_id, e.held_on, e.city,
+                  e.organizer_id, (SELECT o.name FROM organizers o WHERE o.id = e.organizer_id) AS organizer_name,
                   {_event_added_on('e')} AS added_on, {EVENT_IS_OUTDATED} AS is_outdated"""
 
 
@@ -785,7 +821,10 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
 
 
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
-                     held_on, city, body='', finish_guidance='', images=()):
+                     held_on, city, organizer, body='', finish_guidance='', images=()):
+    organizer = ' '.join((organizer or '').split())
+    if not organizer or len(organizer) > 120 or '\x00' in organizer:
+        raise ValueError("Укажите организатора соревнования. Название может содержать до 120 символов.")
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
     with connect_database() as connection:
@@ -805,6 +844,8 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         ).fetchone()
         if not updated:
             return False, None
+        organizer_id = _profile_choice(connection, 'organizers', organizer)
+        connection.execute('UPDATE events SET organizer_id = %s WHERE id = %s', (organizer_id, event_id))
         if city:
             canonical_city = _save_event_city(connection, city)
             if canonical_city != city:
