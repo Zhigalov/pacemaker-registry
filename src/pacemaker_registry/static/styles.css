@@ -995,15 +995,14 @@ tbody tr:hover { background: var(--surface-subtle); }
   transform: translateY(-2px);
 }
 
-.result-summary--draft,
-.result-summary--pending_review,
-.result-summary--hidden { height: auto; }
-.result-summary--draft { background: var(--warning-soft); }
-.result-summary--pending_review { background: var(--accent-soft); }
-.result-summary--hidden { background: var(--surface-subtle); }
+.result-summary--unpublished {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
 div.result-summary { cursor: default; }
 div.result-summary:hover { transform: none; box-shadow: none; }
-.result-summary .event-status { margin-top: .2rem; }
 
 .result-summary-data {
   display: grid;
@@ -1022,11 +1021,11 @@ div.result-summary:hover { transform: none; box-shadow: none; }
 }
 
 .result-summary-head {
-  justify-content: space-between;
-  gap: 0.6rem;
+  gap: 0.4rem;
 }
 
 .result-event-name {
+  margin-inline-end: auto;
   overflow: hidden;
   font-size: 0.74rem !important;
   text-overflow: ellipsis;
@@ -1036,6 +1035,17 @@ div.result-summary:hover { transform: none; box-shadow: none; }
 .result-distance {
   flex: 0 0 auto;
   color: var(--ink-soft);
+}
+
+.result-summary-head .event-status {
+  flex: none;
+  min-height: 0;
+  padding: .12rem .4rem;
+  background: var(--accent-selected);
+  color: var(--ink-soft);
+  font-size: .68rem;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .result-summary-times,
@@ -1067,6 +1077,11 @@ div.result-summary:hover { transform: none; box-shadow: none; }
 .result-score--total { box-shadow: inset 0 0 0 1px currentColor; }
 .result-summary-ratings small { color: inherit !important; font-size: .65rem; }
 .result-score--missing { --rating-color: var(--placeholder); --rating-bg: var(--surface-subtle); }
+.result-summary--unpublished .result-summary-ratings > span {
+  background: var(--accent-soft);
+  color: var(--muted);
+}
+.result-summary--unpublished .result-score--total { box-shadow: inset 0 0 0 1px var(--line-strong); }
 
 .result-summary-data small {
   color: var(--placeholder);
