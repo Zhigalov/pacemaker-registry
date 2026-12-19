@@ -1,4 +1,4 @@
-{% macro visibility_control(path, hide_label, hidden, reason) %}
+{% macro visibility_control(path, hide_label, hidden, reason, summary_label=none) %}
 {% if hidden %}
 <form class="visibility-control" method="post" action="{{ path }}">
   <p class="event-note"><strong>Причина скрытия</strong> · {{ reason }}</p>
@@ -6,12 +6,16 @@
 </form>
 {% else %}
 <details class="visibility-control flag-editor">
-  <summary>{{ hide_label }}</summary>
+  <summary>{{ summary_label or hide_label }}</summary>
   <form method="post" action="{{ path }}">
-    <label for="visibility-reason">Причина скрытия</label>
-    <input id="visibility-reason" name="reason" type="text" required maxlength="500" pattern=".*\S.*">
-    <p class="event-note">Причина появится в истории выступлений пейсера.</p>
-    <button class="button" type="submit" name="action" value="hide">{{ hide_label }}</button>
+    <div class="flag-editor-controls">
+      <div>
+        <label for="visibility-reason">Причина скрытия</label>
+        <input id="visibility-reason" name="reason" type="text" required maxlength="500" pattern=".*\S.*" aria-describedby="visibility-hint">
+      </div>
+      <button class="button" type="submit" name="action" value="hide">{{ hide_label }}</button>
+    </div>
+    <p class="event-note" id="visibility-hint">Причина появится в истории выступлений пейсера.</p>
   </form>
 </details>
 {% endif %}

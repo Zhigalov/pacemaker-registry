@@ -11,34 +11,32 @@
 {% block page_class %} result-detail{% endblock %}
 {% block before_main %}<span hidden data-analytics-goal="result_open"></span>{% endblock %}
 {% block content %}
-<section class="event-heading">
-  <a class="button result-back" href="{{ back_url }}">{{ '← Обратно к списку' if event.is_public else '← К соревнованию' }}</a>
-  {% if result.visibility_status != 'available' %}<span class="event-status event-status--{{ result.visibility_status.value }}">{{ result.visibility_status.label }}</span>{% endif %}
-  <h1><a class="result-athlete-link" href="/pacemakers/{{ details.pacemaker_id }}">{{ details.athlete_name }} <span class="result-profile-arrow" aria-hidden="true">→</span></a></h1>
-  <h2><a href="/events/{{ event.id }}">{{ event.name }}</a>{% if event.distance_km is none %} · {{ result.distance_km }} км{% endif %}</h2>
-  <p>Время на флаге: {% if event.target_time_type == 'sub_minute' %}саб-минута{% elif event.target_time_type == 'round' %}ровное{% else %}тип ещё не определён{% endif %}</p>
-  <nav class="result-links" aria-label="Ссылки на соревнование">
-    {% if event.is_public %}<a class="button result-link-button" href="/?event_id={{ event.id }}">Все пейсеры соревнования</a>{% endif %}
-    {% if source_event_url or source_url %}
-    <details class="result-sources">
-      <summary class="result-link-button">На сайте организатора</summary>
-      <ul>
-        {% if source_event_url %}<li><a href="{{ source_event_url }}" target="_blank" rel="noopener noreferrer">Соревнование ↗</a></li>{% endif %}
-        {% if source_url %}<li><a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Исходный результат ↗</a></li>{% endif %}
-      </ul>
-    </details>
-    {% endif %}
+{% set back_label = '← К списку пейсмейкеров' if event.is_public and not event.is_outdated else '← К команде' %}
+<header class="event-heading result-detail-heading">
+  <a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>
+  <div class="event-title-row">
+    <h1>{{ details.athlete_name }}</h1>
+    {% if result.visibility_status != 'available' %}<span class="event-status event-status--{{ result.visibility_status.value }}">{{ result.visibility_status.label }}</span>{% endif %}
+  </div>
+  <p class="event-meta">
+    <a class="quiet-link" href="/events/{{ event.id }}">{{ event.name }}{% if event.distance_km is none %} · {{ result.distance_km }} км{% endif %}</a>
+    {% if event.target_time_type %}<span>Флаг · {{ 'саб-минута' if event.target_time_type == 'sub_minute' else 'ровное время' }}</span>{% endif %}
+  </p>
+  <nav class="result-links" aria-label="Ссылки по выступлению">
+    <a class="quiet-link" href="/pacemakers/{{ details.pacemaker_id }}">Профиль пейсера</a>
+    {% if event.is_public %}<a class="quiet-link" href="/?event_id={{ event.id }}">Команда старта</a>{% endif %}
+    {% if source_event_url %}<a class="quiet-link" href="{{ source_event_url }}" target="_blank" rel="noopener noreferrer">Старт у организатора <span aria-hidden="true">↗</span></a>{% endif %}
+    {% if source_url %}<a class="quiet-link" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Результат у организатора <span aria-hidden="true">↗</span></a>{% endif %}
   </nav>
-  {% if signed_in_account and signed_in_account.is_admin and event.status in ('available', 'hidden') %}
-    {% if event.hidden_reason %}<p class="event-note"><strong>Соревнование скрыто</strong> · {{ event.hidden_reason }}</p>{% endif %}
-    {{ visibility_control('/results/' ~ result.id ~ '/visibility', 'Скрыть выступление', result.status == 'hidden', result.hidden_reason) }}
-  {% endif %}
-</section>
+</header>
 <section class="event-editor" aria-label="Показатели выступления">
   {% if saved %}<p class="success-message success-message--compact" role="status">Настройки финиша сохранены.</p>{% endif %}
+  {% set can_manage_visibility = signed_in_account and signed_in_account.is_admin and event.status in ('available', 'hidden') %}
+  {% if can_edit_event or can_manage_visibility %}
+  <div class="result-tools">
   {% if can_edit_event %}
   <details class="flag-editor"{% if error %} open{% endif %}>
-    <summary>Изменить настройки финиша</summary>
+    <summary>Настройки финиша</summary>
     <form method="post" action="{{ edit_url }}">
       <input type="hidden" name="previous_target_time" value="{{ result.target_time }}">
       <input type="hidden" name="target_time_format" value="duration">
@@ -64,6 +62,12 @@
       {% if error %}<p class="error-message" id="flag-error" role="alert">{{ error }}</p>{% endif %}
     </form>
   </details>
+  {% endif %}
+  {% if can_manage_visibility %}
+    {% if event.hidden_reason %}<p class="event-note"><strong>Соревнование скрыто</strong> · {{ event.hidden_reason }}</p>{% endif %}
+    {{ visibility_control('/results/' ~ result.id ~ '/visibility', 'Скрыть выступление', result.status == 'hidden', result.hidden_reason, summary_label='Видимость выступления') }}
+  {% endif %}
+  </div>
   {% endif %}
   <dl class="result-facts">
     <div><dt>Цель · время на флаге</dt><dd>{{ result.target_time_display }}</dd></div>
@@ -114,5 +118,5 @@
   {% if result.pace_markers|length < result.checkpoints|length %}<p class="event-note">Отсечки без корректного темпа или длины отрезка не нанесены на график.</p>{% endif %}
 </section>
 {% endif %}
-<a class="button result-back" href="{{ back_url }}">← Обратно к списку</a>
+<a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>
 {% endblock %}

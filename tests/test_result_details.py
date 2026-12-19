@@ -37,7 +37,7 @@ async def test_detail_renders_every_split_readonly_graphs_and_context(monkeypatc
     assert '<td>42</td>' in response.text
     assert 'Тестов &lt;Первый&gt;' in response.text
     assert 'data-rating-widget' in response.text and 'data-pace-widget' in response.text
-    assert 'Изменить настройки финиша' in response.text
+    assert '<summary>Настройки финиша</summary>' in response.text
     assert 'name="previous_target_time" value="03:30"' in response.text
     assert 'action="/results/12/target-time?event_id=1&amp;min_events=3"' in response.text
     assert 'data-event-rating' not in response.text and 'data-pace-rating' not in response.text
@@ -51,7 +51,7 @@ async def test_detail_renders_every_split_readonly_graphs_and_context(monkeypatc
     assert 'href="/?event_id=1&amp;min_events=3"' in response.text
     assert 'href="/events/1"' in response.text
     assert 'href="/pacemakers/7"' in response.text
-    assert 'class="result-athlete-link"' in response.text
+    assert 'href="/pacemakers/7">Профиль пейсера</a>' in response.text
     assert 'href="https://results.runc.run/event/marathon/"' in response.text
     assert 'href="https://results.runc.run/event/marathon/result/123/"' in response.text
 
@@ -237,7 +237,7 @@ async def test_result_navigation_and_flag_edit_preserve_name_search(monkeypatch)
     params={'q':'Петров Иван','distance_km':'42.2','event_id':1,'min_events':2,'include_splits':'false'}
     async with AsyncClient(transport=ASGITransport(app=main.app), base_url='http://test') as client:
         page = await client.get('/results/12', params=params)
-        back = html.unescape(re.search(r'class="button result-back" href="([^"]+)"',page.text).group(1))
+        back = html.unescape(re.search(r'class="quiet-link result-back" href="([^"]+)"',page.text).group(1))
         assert parse_qs(urlsplit(back).query) == {k:[str(v)] for k,v in params.items() if k != 'include_splits'}
         invalid = await client.post('/results/12/target-time', params=params,
             data={'target_time':'oops','previous_target_time':'03:30'})
