@@ -948,7 +948,8 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     settings = client.get(path + "/draft").text
     assert "Отправить на модерацию" in settings and "Оценка за финиш" in settings
     assert f'name="held_on" value="{imported_day}"' in settings
-    assert 'name="city" maxlength="120" value="Екатеринбург"' in settings
+    assert 'name="city" list="event-cities" value="Екатеринбург"' in settings
+    assert '<option value="Москва">' in settings
     assert "Добавить в черновик" not in settings and "Как получается итоговая оценка" not in settings
     opened, = db.get_event_results(event)
     detail_path = f"/results/{opened.id}"
@@ -989,7 +990,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     actor = captain
     invalid_date = client.post(path + "/draft", data=dict(data, action="save", held_on="2026-02-30", city="Казань"))
     assert invalid_date.status_code == 422 and "Укажите корректную дату проведения." in invalid_date.text
-    assert 'name="city" maxlength="120" value="Казань"' in invalid_date.text
+    assert 'name="city" list="event-cities" value="Казань"' in invalid_date.text
     assert (db.get_event(event.id).held_on, db.get_event(event.id).city) == (imported_day, "Екатеринбург")
     corrected = client.post(path + "/draft", data=dict(data, action="save", held_on=str(corrected_day),
                                                        city="  Нижний   Новгород  "))
@@ -1069,7 +1070,7 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
     held_on = date.today() - timedelta(days=2)
     form = {
         'intent': 'preview', 'event_id': '0', 'event_name': 'Ручной забег', 'held_on': str(held_on),
-        'distance_km': '10', 'pacemaker_id': str(pacer.pacemaker_id), 'chip_time': '49:55',
+        'distance_km': '10', 'pacemaker_id': str(pacer.pacemaker_id), 'chip_time': '49:55', 'city': 'Учебногорск',
         'target_time': '50:00', 'time_source': 'Подтверждённый протокол', 'time_confirmed': 'true',
         'split_distance': ['3', '6'], 'split_time': ['15:00', '30:00'],
     }
@@ -1078,15 +1079,20 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
     assert client.post('/add/manual', data=form).status_code == 403
     actor = admin
     assert 'href="/add/manual"' in client.get('/add').text
+    assert 'name="city" list="manual-cities"' in client.get('/add/manual').text
     assert client.post('/add/manual', data=dict(form, split_distance=['6', '3'])).status_code == 422
     preview = client.post('/add/manual', data=form)
     assert preview.status_code == 200 and '05:00 /км' in preview.text
     assert 'Добавить в черновик' in preview.text
+    assert 'Учебногорск' not in db.get_profile_choices()['cities']
     draft = client.post('/add/manual', data=dict(form, intent='save'))
     assert draft.status_code == 303
     event_url = draft.headers['location'].split('?')[0]
     event_id = int(event_url.rsplit('/', 1)[1])
     assert db.get_event(event_id).is_draft
+    assert db.get_event(event_id).city == 'Учебногорск'
+    assert '<option value="Учебногорск">' in client.get('/add/manual').text
+    assert 'Учебногорск' in db.get_profile_choices()['cities']
     repeat = client.post('/add/manual', data=dict(form, intent='save'))
     assert repeat.headers['location'] == event_url + '?notice=duplicate'
     manual, = db.get_event_results(db.get_event(event_id))
@@ -1131,6 +1137,70 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
     assert completed.source_url == official.source_url
     assert db.load_registry(event_id=event_id).result_count == 2
     assert db.get_event(event_id).source_event_id == 'official'
+
+
+def test_delete_draft_with_results_and_moderation_history(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+    from pacemaker_registry.moderation import _withdraw
+
+    migrate.migrate()
+    with database() as connection:
+        admin_id, owner_id, other_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('admin', true), ('owner', false), ('other', false) RETURNING id"""
+        )]
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    owner = auth.SignedInAccount(owner_id, 'owner', None)
+    other = auth.SignedInAccount(other_id, 'other', None)
+    actor = owner
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    source = sample(athlete_name='Первый Пейсер')
+    draft = db.save_race_result(source, '00:50', owner).event
+    result, = db.get_event_results(draft)
+    published = db.save_race_result(sample(source_event_id='published'), '00:50').event
+    unrelated = db.save_race_result(sample(source_event_id='other-draft'), '00:50', other).event
+    client = TestClient(app, follow_redirects=False)
+    url = f'/events/{draft.id}/draft/delete'
+    assert f'action="{url}"' in client.get(f'/events/{draft.id}').text
+    assert f'action="{url}"' in client.get(f'/events/{draft.id}/draft').text
+    assert client.post(url).status_code == 422
+    actor = None
+    assert client.post(url, data={'confirm': 'yes'}).status_code == 401
+    actor = other
+    assert client.post(url, data={'confirm': 'yes'}).status_code == 404
+    actor = owner
+    assert client.post(url, data={'confirm': 'yes'}, headers={'origin': 'https://other.example'}).status_code == 403
+    settings = {'target_time_type': 'round', 'action': 'save', 'splits_enabled': 'false',
+                'city': '  Лесной   город  ', **asdict(EventRatingConfig())}
+    assert client.post(f'/events/{draft.id}/draft', data=settings).status_code == 303
+    assert db.get_event(draft.id).city == 'Лесной город'
+    assert 'Лесной город' in db.get_event_city_options()
+    assert 'Лесной город' in db.get_profile_choices()['cities']
+    saved, request_id = db.save_event_draft(
+        draft.id, owner, 'round', action='submit', config=None, pace_config=None, splits_enabled=False,
+        held_on=None, city='лесной город', body='Команда', images=(b'image',),
+    )
+    assert saved and db.get_event(draft.id).city == 'Лесной город'
+    assert client.post(url, data={'confirm': 'yes'}).status_code == 409
+    assert _withdraw(draft.id, request_id, owner.id)
+    response = client.post(url, data={'confirm': 'yes'})
+    assert response.status_code == 303
+    assert 'Черновик удалён.' in client.get(response.headers['location']).text
+    assert client.get(f'/events/{draft.id}').status_code == 404
+    assert db.get_result_details(result.id) is None
+    assert db.get_pacemaker_profile(result.pacemaker_id) is not None
+    assert 'Лесной город' in db.get_event_city_options()
+    with database() as connection:
+        assert connection.execute('SELECT 1 FROM event_moderation WHERE id = %s', (request_id,)).fetchone() is None
+        assert connection.execute('SELECT 1 FROM event_moderation_images WHERE request_id = %s',
+                                  (request_id,)).fetchone() is None
+    recreated = db.save_race_result(source, '00:50', owner)
+    assert recreated.created and recreated.event.id != draft.id
+    actor = admin
+    assert client.post(f'/events/{unrelated.id}/draft/delete', data={'confirm': 'yes'}).status_code == 303
+    assert client.post(f'/events/{published.id}/draft/delete', data={'confirm': 'yes'}).status_code == 409
+    assert db.load_registry().result_count == 1
 
 
 def test_hidden_events_and_results_keep_history_and_recalculate_rating(database, monkeypatch, admin_session):

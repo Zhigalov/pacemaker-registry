@@ -1614,6 +1614,10 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .draft-next { justify-content: space-between; }
 .draft-next p { margin: 0; }
 .draft-actions { justify-content: flex-end; }
+.draft-delete { margin-top: 1rem; }
+.draft-delete summary, .draft-delete .button { color: var(--danger-ink); }
+.draft-delete .button { background: var(--danger-soft); }
+.draft-delete .button:hover { background: var(--danger-border); }
 .draft-team h2 { margin: 0; font-size: 1.15rem; }
 .draft-team h2 span { margin-left: .35rem; color: var(--muted); font-weight: 500; }
 .draft-results { list-style: none; margin: .6rem 0 1rem; padding: 0; }

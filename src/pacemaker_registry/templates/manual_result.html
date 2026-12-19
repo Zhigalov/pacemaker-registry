@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_registry_suggest.html' import suggest_filter %}
+{% from '_city_suggest.html' import city_suggest %}
 {% block title %}Добавить вручную — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('filter-suggest.js') }}" defer></script>
@@ -26,7 +27,7 @@
         <input name="held_on" type="date" value="{{ values.get('held_on', '') }}">
       </label>
       <label data-new-event>Город
-        <input name="city" maxlength="120" value="{{ values.get('city', '') }}">
+        {{ city_suggest(values.get('city', ''), cities, 'manual-cities') }}
       </label>
       <label>Дистанция, км
         <input name="distance_km" inputmode="decimal" maxlength="9" value="{{ values.get('distance_km', '') }}">

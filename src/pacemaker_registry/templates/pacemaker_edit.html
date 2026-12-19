@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_city_suggest.html' import city_suggest %}
 {% from '_achievement.html' import achievement_icon %}
 {% block title %}Редактировать профиль · {{ profile.full_name }}{% endblock %}
 {% block head %}
@@ -32,10 +33,9 @@
       <label>Логин<span class="profile-handle-input"><span class="profile-handle-prefix">pacersreg.ru/p/</span><input name="login" value="{{ values.login }}" maxlength="30" pattern="[A-Za-z][A-Za-z0-9_-]{2,29}" placeholder="my_login" autocapitalize="none" spellcheck="false" aria-describedby="login-hint"></span></label>
       <p class="event-note" id="login-hint">Уникальный адрес профиля. 3–30 латинских букв, цифр, _ или -. Первой должна быть буква.</p>
       <div class="profile-two-columns">
-        <label>Город<input name="city" list="profile-cities" value="{{ values.city }}" maxlength="120" placeholder="Выберите или впишите свой" autocomplete="address-level2"></label>
+        <label>Город{{ city_suggest(values.city, choices.cities, 'profile-cities') }}</label>
         <label>Беговой клуб / сообщество<input name="club" list="profile-clubs" value="{{ values.club }}" maxlength="120" placeholder="Выберите или впишите свой"></label>
       </div>
-      <datalist id="profile-cities">{% for name in choices.cities %}<option value="{{ name }}">{% endfor %}</datalist>
       <datalist id="profile-clubs">{% for name in choices.clubs %}<option value="{{ name }}">{% endfor %}</datalist>
       <fieldset class="profile-distance-choices">
         <legend>Предпочитаемые дистанции</legend>

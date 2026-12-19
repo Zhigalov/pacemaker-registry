@@ -34,6 +34,7 @@
   </div>
   {% endif %}
 </section>
+{% if deleted %}<p class="success-message success-message--compact" role="status">Черновик удалён.</p>{% endif %}
 <nav class="event-status-filter" aria-label="Статус соревнования">
   {% set tabs = [('current', 'Актуальные'), ('outdated', 'Устаревшие')] %}
   {% if show_status_filter %}

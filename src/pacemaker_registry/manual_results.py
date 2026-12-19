@@ -129,7 +129,7 @@ def create_manual_results_router(templates):
         if choices is None:
             choices = db.manual_result_choices()
         return templates.TemplateResponse(request=request, name='manual_result.html', status_code=status_code,
-            context={'values': values, 'rows': rows, 'pacemakers': choices[0], 'events': choices[1],
+            context={'values': values, 'rows': rows, 'pacemakers': choices[0], 'events': choices[1], 'cities': choices[2],
                      'result': result, 'event': event, 'error': error, 'max_checkpoints': MAX_CHECKPOINTS,
                      'manual_entry': True})
 
@@ -163,7 +163,7 @@ def create_manual_results_router(templates):
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось загрузить форму добавления.') from error
         try:
-            event, result = _parse_result(values, rows, *choices)
+            event, result = _parse_result(values, rows, choices[0], choices[1])
             if intent == 'preview':
                 return page(request, values, rows, result=result, event=event, choices=choices)
             if intent != 'save':

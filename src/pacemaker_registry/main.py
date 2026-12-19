@@ -37,6 +37,8 @@ from pacemaker_registry.db import (
     set_visibility,
     get_latest_moderation,
     save_event_draft,
+    delete_event_draft,
+    get_event_city_options,
     EventAccessError,
     load_registry,
     save_race_result,
@@ -197,6 +199,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                     manual_match=None):
     try:
         is_admin = _is_admin(request)
+        city_choices = get_event_city_options() if draft_settings else ()
         team_results = get_event_results(event, include_hidden=is_admin) if (
             (not event.is_public or event.is_outdated) and not draft_settings
         ) else ()
@@ -243,6 +246,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             "target_time_type": target_time_type or event.target_time_type,
             "draft_settings": draft_settings,
             "draft_metadata": draft_metadata,
+            "city_choices": city_choices,
             "draft_defaults": {kind: asdict(default_event_rating(kind)) for kind in ("sub_minute", "round")}
                               if draft_settings else None,
         },
@@ -277,7 +281,8 @@ def about_page(request: Request):
 
 
 @app.get("/events", response_class=HTMLResponse)
-def events_page(request: Request, status: EventStatus | Literal["all", "current", "outdated"] = "current"):
+def events_page(request: Request, status: EventStatus | Literal["all", "current", "outdated"] = "current",
+                deleted: bool = False):
     account = auth.request_account(request)
     try:
         events = list_events(account, None if status == "all" else status)
@@ -287,7 +292,8 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
     cities = sorted({event.city for event in events if event.city}, key=str.casefold)
     return templates.TemplateResponse(
         request=request, name="events.html",
-        context={"events": events, "cities": cities, "status": status, "show_status_filter": account is not None},
+        context={"events": events, "cities": cities, "status": status, "show_status_filter": account is not None,
+                 "deleted": deleted and account is not None},
     )
 
 
@@ -326,6 +332,22 @@ def draft_settings_page(request: Request, event_id: int, notice: Literal["draft"
     if not event.is_draft:
         return RedirectResponse(f"/events/{event_id}", status_code=303)
     return _event_response(request, event, notice=notice, draft_settings=True)
+
+
+@app.post("/events/{event_id}/draft/delete")
+def delete_draft(request: Request, event_id: int, confirm: Annotated[Literal["yes"], Form()]):
+    account = auth.require_write(request)
+    event = _load_event_or_404(request, event_id)
+    _require_event_editor(account, event)
+    if not event.is_draft:
+        raise HTTPException(409, "Удалить можно только черновик.")
+    try:
+        deleted = delete_event_draft(event_id, account.id)
+    except (PsycopgError, RuntimeError) as error:
+        raise HTTPException(503, "Не удалось удалить черновик. Попробуйте позже.") from error
+    if not deleted:
+        raise HTTPException(409, "Черновик уже изменён. Обновите страницу.")
+    return RedirectResponse("/events?status=draft&deleted=true", status_code=303)
 
 
 @app.post("/events/{event_id}/draft")

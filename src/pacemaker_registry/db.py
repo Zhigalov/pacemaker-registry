@@ -229,6 +229,20 @@ def _city_options(connection):
     return tuple(connection.execute('SELECT id, name FROM cities ORDER BY name, id').fetchall())
 
 
+def _event_city_options(connection):
+    cities = {name_key(name): name for _, name in _city_options(connection)}
+    for city, in connection.execute(
+        "SELECT DISTINCT city FROM events WHERE status = 'available' AND city IS NOT NULL ORDER BY city",
+    ):
+        cities.setdefault(name_key(city), city)
+    return sorted(cities.values(), key=str.casefold)
+
+
+def get_event_city_options():
+    with connect_database() as connection:
+        return _event_city_options(connection)
+
+
 def get_profile_choices() -> dict:
     with connect_database() as connection:
         return {'cities': [name for _, name in _city_options(connection)],
@@ -249,6 +263,13 @@ def _profile_choice(connection, table: str, name: str) -> int | None:
     return connection.execute(f"""INSERT INTO {table} (name, normalized_name) VALUES (%s, %s)
         ON CONFLICT (normalized_name) DO UPDATE SET normalized_name = EXCLUDED.normalized_name
         RETURNING id""", (name, key)).fetchone()[0]
+
+
+def _save_event_city(connection, city):
+    if not city:
+        return None
+    city_id = _profile_choice(connection, 'cities', city)
+    return connection.execute('SELECT name FROM cities WHERE id = %s', (city_id,)).fetchone()[0]
 
 
 def save_pacemaker_profile(pacemaker_id: int, version: int, about: str,
@@ -470,13 +491,14 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         if event_id is None:
             event = _find_import_event(connection, result, account, lock=True)
             if event is None:
+                city = _save_event_city(connection, result.city) if manual else result.city
                 event_id, = connection.execute(
                     """INSERT INTO events (source_event_id, name, distance_km, target_time_type,
                                            captain_account_id, status, held_on, city)
                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                     (result.source_event_id, result.event_name, distance, target_time_type,
                      account.id if account else None, EventStatus.DRAFT if account else EventStatus.AVAILABLE,
-                     result.held_on, result.city),
+                     result.held_on, city),
                 ).fetchone()
                 event = _get_event(connection, event_id)
         else:
@@ -696,7 +718,7 @@ def manual_result_choices():
             f"""SELECT {EVENT_FIELDS} FROM events e WHERE e.status IN ('available', 'draft')
                 ORDER BY COALESCE(e.held_on, e.created_at::date) DESC, lower(e.name), e.id"""
         ))
-        return pacemakers, events
+        return pacemakers, events, _event_city_options(connection)
 
 
 def get_sibling_distances(event: RegistryEvent, account=None):
@@ -783,6 +805,10 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         ).fetchone()
         if not updated:
             return False, None
+        if city:
+            canonical_city = _save_event_city(connection, city)
+            if canonical_city != city:
+                connection.execute('UPDATE events SET city = %s WHERE id = %s', (canonical_city, event_id))
         if action != 'submit':
             return True, None
         request_id, = connection.execute(
@@ -796,6 +822,26 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
                 [(request_id, i, image) for i, image in enumerate(images, 1)],
             )
         return True, request_id
+
+
+def delete_event_draft(event_id, account_id):
+    """Lock the draft before deleting its results and any closed moderation requests."""
+    with connect_database() as connection:
+        actor = connection.execute(
+            'SELECT is_admin FROM accounts WHERE id = %s FOR SHARE', (account_id,),
+        ).fetchone()
+        if not actor:
+            return False
+        draft = connection.execute(
+            """SELECT id FROM events WHERE id = %s AND status = 'draft'
+               AND (%s OR captain_account_id = %s) FOR UPDATE""", (event_id, actor[0], account_id),
+        ).fetchone()
+        if not draft:
+            return False
+        connection.execute('DELETE FROM event_moderation WHERE event_id = %s', (event_id,))
+        connection.execute('DELETE FROM race_results WHERE event_id = %s', (event_id,))
+        connection.execute('DELETE FROM events WHERE id = %s', (event_id,))
+        return True
 
 
 def get_latest_moderation(event_id):

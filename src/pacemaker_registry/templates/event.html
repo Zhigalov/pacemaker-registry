@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from '_visibility_control.html' import visibility_control %}
+{% from '_city_suggest.html' import city_suggest %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
@@ -105,7 +106,7 @@
         <input type="date" name="held_on" value="{{ metadata.get('held_on', event.held_on.isoformat() if event.held_on else '') }}">
       </label>
       <label>Город
-        <input type="text" name="city" maxlength="120" value="{{ metadata.get('city', event.city or '') }}">
+        {{ city_suggest(metadata.get('city', event.city or ''), city_choices, 'event-cities') }}
       </label>
     </div>
   </section>
@@ -193,5 +194,14 @@
   </div>
 </details>
 {% endif %}
+{% endif %}
+{% if event.is_draft and can_edit_event %}
+<details class="flag-editor draft-delete">
+  <summary>Удалить черновик</summary>
+  <form method="post" action="/events/{{ event.id }}/draft/delete">
+    <p class="event-note">Черновик, его результаты и связанные заявки на модерацию будут удалены.</p>
+    <button class="button" type="submit" name="confirm" value="yes">Удалить черновик</button>
+  </form>
+</details>
 {% endif %}
 {% endblock %}

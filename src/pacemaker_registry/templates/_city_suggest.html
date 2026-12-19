@@ -1,0 +1,6 @@
+{% macro city_suggest(value, cities, list_id) -%}
+<input type="text" name="city" list="{{ list_id }}" value="{{ value }}" maxlength="120" placeholder="Выберите или впишите свой" autocomplete="address-level2">
+<datalist id="{{ list_id }}">
+  {% for city in cities %}<option value="{{ city }}">{% endfor %}
+</datalist>
+{%- endmacro %}
