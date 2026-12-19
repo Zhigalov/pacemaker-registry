@@ -582,10 +582,11 @@ async def add_form(
     return await _preview_result(request, result_url or "")
 
 
-def _add_response(request, *, result_url="", result=None, event=None, error=None, status_code=200):
+def _add_response(request, *, result_url="", result=None, event=None, published_event=None, error=None, status_code=200):
     return templates.TemplateResponse(
         request=request, name="add.html", status_code=status_code,
-        context={"result": result, "error": error, "result_url": result_url, "event": event},
+        context={"result": result, "error": error, "result_url": result_url, "event": event,
+                 "published_event": published_event},
     )
 
 
@@ -599,9 +600,10 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
                 check_result_event(result, draft)
             event = draft or await run_in_threadpool(get_event_for_import, result, auth.request_account(request))
             if event and not _can_edit_event(request, event):
-                message = "Добавить результат может капитан или администратор." if event.is_public else "Соревнование недоступно для добавления."
-                return _add_response(request, result_url=result_url, error=message,
-                                     event=event if event.is_public else None, status_code=403)
+                if event.is_public:
+                    return _add_response(request, result_url=result_url, published_event=event)
+                return _add_response(request, result_url=result_url,
+                                     error="Соревнование недоступно для добавления.", status_code=403)
             if event and event.status == EventStatus.PENDING_REVIEW:
                 raise ValueError("Соревнование на модерации. Добавление результатов пока недоступно.")
             if event and event.status == EventStatus.HIDDEN:
@@ -664,8 +666,7 @@ async def save_result(
     except EventAccessError as exception:
         if not exception.event.is_public:
             raise HTTPException(404, "Соревнование не найдено.") from None
-        event = exception.event
-        error, status_code = "Добавить результат может капитан или администратор.", 403
+        return _add_response(request, result_url=result_url, published_event=exception.event, status_code=403)
     except (InvalidResultUrl, ValueError) as exception:
         error, status_code = str(exception), 422
     except ResultImportError as exception:

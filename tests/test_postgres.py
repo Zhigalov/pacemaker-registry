@@ -973,8 +973,15 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Тайный старт" not in client.get("/events?status=all").text
     assert client.post(path + "/draft", data=data).status_code == 404
     assert client.post("/results", data={"result_url": first.source_url, "target_time": "00:50"}).status_code == 404
+    published = db.get_event_for_import(wrong)
+    existing = client.post("/add", data={"result_url": wrong.source_url})
+    assert existing.status_code == 200 and "Эта дистанция уже опубликована" in existing.text
+    assert f'href="/events/{published.id}">Открытый старт' in existing.text
+    assert 'class="save-result-form"' not in existing.text
     assert client.post("/results", data={"result_url": wrong.source_url, "target_time": "00:50"}).status_code == 403
+    assert len(db.get_event_results(published)) == 1
     actor = admin
+    assert 'class="save-result-form"' in client.post("/add", data={"result_url": wrong.source_url}).text
     assert client.get(path).status_code == 200
     assert "Тайный старт" in client.get("/events?status=draft").text
 

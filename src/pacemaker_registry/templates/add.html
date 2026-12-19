@@ -8,10 +8,20 @@
 {% block content %}
 <section class="form-card" aria-labelledby="page-title">
   <h1 id="page-title">Добавить соревнование</h1>
-  <p>Начните со ссылки на результат одного пейсмейкера. Для каждой дистанции создаётся отдельная карточка.</p>
+  <p>Чтобы создать черновик новой дистанции, войдите в реестр и начните со ссылки на результат одного пейсмейкера.</p>
 
   {% with import_action='/add', embedded=false %}{% include '_import_form.html' %}{% endwith %}
   {% if event and not event.is_draft %}<p><a class="quiet-link" href="/events/{{ event.id }}">{{ event.name }} →</a></p>{% endif %}
+
+  {% if published_event %}
+    <div class="review-notice" role="status">
+      <div>
+        <strong>Эта дистанция уже опубликована</strong>
+        <p><a class="quiet-link" href="/events/{{ published_event.id }}">{{ published_event.name }} →</a></p>
+        <p>Результаты в эту карточку могут добавить капитан соревнования и администратор. Если в составе команды кого-то не хватает, <a href="/support">напишите в поддержку</a>.</p>
+      </div>
+    </div>
+  {% endif %}
 
   {% if error %}
     <div class="error-message" role="alert">
