@@ -820,11 +820,35 @@ def list_events(account=None, status=None) -> tuple[RegistryEvent, ...]:
     return tuple(teams)
 
 
+def _event_organizer_name(value):
+    name = ' '.join((value or '').split())
+    if not name or len(name) > 120 or '\x00' in name:
+        raise ValueError("Укажите организатора соревнования. Название может содержать до 120 символов.")
+    return name
+
+
+def _set_event_organizer(connection, event_id, organizer):
+    organizer_id = _profile_choice(connection, 'organizers', organizer)
+    connection.execute('UPDATE events SET organizer_id = %s WHERE id = %s', (organizer_id, event_id))
+
+
+def save_event_organizer(event_id: int, admin_id: int, organizer: str) -> bool:
+    organizer = _event_organizer_name(organizer)
+    with connect_database() as connection:
+        event = connection.execute(
+            """SELECT e.id FROM events e WHERE e.id = %s AND e.status = 'available'
+               AND EXISTS (SELECT 1 FROM accounts WHERE id = %s AND is_admin FOR SHARE)
+               FOR UPDATE OF e""", (event_id, admin_id),
+        ).fetchone()
+        if not event:
+            return False
+        _set_event_organizer(connection, event_id, organizer)
+        return True
+
+
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
                      held_on, city, organizer, body='', finish_guidance='', images=()):
-    organizer = ' '.join((organizer or '').split())
-    if not organizer or len(organizer) > 120 or '\x00' in organizer:
-        raise ValueError("Укажите организатора соревнования. Название может содержать до 120 символов.")
+    organizer = _event_organizer_name(organizer)
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
     with connect_database() as connection:
@@ -844,8 +868,7 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         ).fetchone()
         if not updated:
             return False, None
-        organizer_id = _profile_choice(connection, 'organizers', organizer)
-        connection.execute('UPDATE events SET organizer_id = %s WHERE id = %s', (organizer_id, event_id))
+        _set_event_organizer(connection, event_id, organizer)
         if city:
             canonical_city = _save_event_city(connection, city)
             if canonical_city != city:

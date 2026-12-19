@@ -1,0 +1,7 @@
+{% macro organizer_suggest(value, organizers) -%}
+<input id="event-organizer" type="text" name="organizer" list="event-organizers" required maxlength="120"
+       value="{{ value }}" placeholder="Выберите или впишите своего" autocomplete="off">
+<datalist id="event-organizers">
+  {% for _, name in organizers %}<option value="{{ name }}">{% endfor %}
+</datalist>
+{%- endmacro %}

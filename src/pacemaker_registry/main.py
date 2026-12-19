@@ -41,6 +41,7 @@ from pacemaker_registry.db import (
     delete_draft_result,
     get_event_city_options,
     get_event_organizer_options,
+    save_event_organizer,
     EventAccessError,
     load_registry,
     save_race_result,
@@ -198,11 +199,11 @@ def _require_event_editor(account, event):
 def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
-                    manual_match=None):
+                    manual_match=None, organizer_input=None):
     try:
         is_admin = _is_admin(request)
+        can_change_organizer = is_admin and event.is_public
         city_choices = get_event_city_options() if draft_settings else ()
-        organizer_choices = get_event_organizer_options() if draft_settings else ()
         team_results = get_event_results(event, include_hidden=is_admin) if (
             (not event.is_public or event.is_outdated) and not draft_settings
         ) else ()
@@ -221,6 +222,11 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                 )
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результаты соревнования.") from error
+    try:
+        organizer_choices = get_event_organizer_options() if draft_settings or can_change_organizer else ()
+    except (PsycopgError, RuntimeError):
+        # A failed suggestion lookup should still allow editing the other event settings.
+        organizer_choices = ()
     pending = moderation and not (moderation["decided_at"] or moderation["withdrawn_at"])
     if draft_settings and moderation and not pending:
         if body is None:
@@ -251,6 +257,8 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
             "draft_metadata": draft_metadata,
             "city_choices": city_choices,
             "organizer_choices": organizer_choices,
+            "can_change_organizer": can_change_organizer,
+            "organizer_input": organizer_input if organizer_input is not None else event.organizer_name or "",
             "draft_defaults": {kind: asdict(default_event_rating(kind)) for kind in ("sub_minute", "round")}
                               if draft_settings else None,
         },
@@ -306,8 +314,29 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
 
 @app.get("/events/{event_id}", response_class=HTMLResponse)
 def event_page(request: Request, event_id: int, saved: bool = False,
-               notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn", "result_removed"] | None = None):
+               notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn", "result_removed",
+                               "organizer_saved"] | None = None):
     return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
+
+
+@app.post("/events/{event_id}/organizer", response_class=HTMLResponse)
+def update_event_organizer(request: Request, event_id: int, organizer: Annotated[str, Form()] = ""):
+    account = auth.require_write(request)
+    if not account.is_admin:
+        raise HTTPException(403, "Организатора опубликованного соревнования может изменить только администратор.")
+    event = _load_event_or_404(request, event_id)
+    if not event.is_public:
+        raise HTTPException(409, "Эти настройки доступны на странице опубликованного соревнования.")
+    try:
+        saved = save_event_organizer(event.id, account.id, organizer)
+    except ValueError as error:
+        return _event_response(request, event, organizer_input=organizer[:120], error=str(error), status_code=422)
+    except (PsycopgError, RuntimeError):
+        return _event_response(request, event, organizer_input=organizer[:120],
+                               error="Не удалось сохранить организатора. Попробуйте ещё раз.", status_code=503)
+    if not saved:
+        raise HTTPException(409, "Не удалось изменить организатора. Обновите страницу.")
+    return RedirectResponse(f"/events/{event_id}?notice=organizer_saved", status_code=303)
 
 
 def _change_visibility(request, subject, subject_id, path, action, reason):

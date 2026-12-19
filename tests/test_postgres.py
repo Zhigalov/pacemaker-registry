@@ -1065,6 +1065,54 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
 
 
+def test_only_admin_can_change_published_event_organizer(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    with database() as connection:
+        captain_id, admin_id = [row[0] for row in connection.execute(
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('1', false), ('2', true) RETURNING id"
+        )]
+    captain = auth.SignedInAccount(captain_id, None, None)
+    admin = auth.SignedInAccount(admin_id, None, None, is_admin=True)
+    event = db.save_race_result(sample(organizer="Первый клуб"), "00:50").event
+    sibling = db.save_race_result(sample(distance_km="21.1"), "00:50").event
+    draft = db.save_race_result(sample(source_event_id="new-draft"), "00:50", captain).event
+    with database() as connection:
+        connection.execute("UPDATE events SET captain_account_id = %s WHERE id = %s", (captain_id, event.id))
+
+    actor = None
+    monkeypatch.setattr(auth, "request_account", lambda _: actor)
+    client = TestClient(app, follow_redirects=False)
+    page = f"/events/{event.id}"
+    action = page + "/organizer"
+    payload = {"organizer": " Новый   клуб "}
+    assert f'action="{action}"' not in client.get(page).text
+    assert client.post(action, data=payload).status_code == 401
+    actor = captain
+    assert f'action="{action}"' not in client.get(page).text
+    assert client.post(action, data=payload).status_code == 403
+    assert not db.save_event_organizer(event.id, captain.id, "Новый клуб")
+    assert db.get_event_organizer_options() == [(event.organizer_id, "Первый клуб")]
+
+    actor = admin
+    settings = client.get(page).text
+    assert f'action="{action}"' in settings and 'value="Первый клуб"' in settings
+    assert client.post(action, data=payload, headers={"origin": "http://other.test"}).status_code == 403
+    assert client.post(action, data={"organizer": "   "}).status_code == 422
+    assert client.post(f"/events/{draft.id}/organizer", data=payload).status_code == 409
+    response = client.post(action, data=payload)
+    assert response.status_code == 303
+    updated = db.get_event(event.id)
+    assert updated.organizer_name == "Новый клуб"
+    assert db.get_event(sibling.id).organizer_id == event.organizer_id
+    assert "Организатор сохранён." in client.get(response.headers["location"]).text
+    actor = None
+    new_link = f"/events?status=all&amp;organizer_id={updated.organizer_id}"
+    assert f'href="{new_link}">Новый клуб</a>' in client.get(page).text
+
+
 def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin_session):
     from fastapi.testclient import TestClient
     from pacemaker_registry import main

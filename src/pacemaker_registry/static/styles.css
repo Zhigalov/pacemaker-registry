@@ -1669,7 +1669,8 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .moderation-progress { margin-bottom: .85rem; }
 .moderation-progress p:last-child { margin-bottom: 0; }
 .moderation-progress .button { white-space: nowrap; }
-.draft-metadata { margin-bottom: .85rem; }
+.draft-metadata, .event-organizer-editor { margin-bottom: .85rem; }
+.event-organizer-editor { display: grid; gap: .55rem; }
 .draft-metadata-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));

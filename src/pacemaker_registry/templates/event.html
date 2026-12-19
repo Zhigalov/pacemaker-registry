@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from '_visibility_control.html' import visibility_control %}
 {% from '_city_suggest.html' import city_suggest %}
+{% from '_organizer_suggest.html' import organizer_suggest %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
@@ -51,11 +52,20 @@
     {{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', event.status == 'hidden', event.hidden_reason) }}
   {% endif %}
 </section>
-{% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.'} %}
+{% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
 {% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
+{% if can_change_organizer %}
+<form class="event-editor event-organizer-editor" method="post" action="/events/{{ event.id }}/organizer">
+  <h2><label for="event-organizer">Организатор</label></h2>
+  <div class="form-row">
+    {{ organizer_suggest(organizer_input, organizer_choices) }}
+    <button class="button button--primary" type="submit">Сохранить</button>
+  </div>
+</form>
+{% endif %}
 {% if event.status in ('draft', 'pending_review') %}
 {% set current_step = 2 if draft_settings else 1 if event.is_draft else 3 %}
 {% set steps = ['Участники', 'Настройки'] %}
@@ -108,12 +118,8 @@
       <label>Город
         {{ city_suggest(metadata.get('city', event.city or ''), city_choices, 'event-cities') }}
       </label>
-      <label>Организатор
-        <input type="text" name="organizer" list="event-organizers" required maxlength="120"
-               value="{{ metadata.get('organizer', event.organizer_name or '') }}" placeholder="Выберите или впишите своего" autocomplete="off">
-        <datalist id="event-organizers">
-          {% for _, name in organizer_choices %}<option value="{{ name }}">{% endfor %}
-        </datalist>
+      <label for="event-organizer">Организатор
+        {{ organizer_suggest(metadata.get('organizer', organizer_input), organizer_choices) }}
       </label>
     </div>
   </section>
