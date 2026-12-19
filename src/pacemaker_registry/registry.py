@@ -2,7 +2,7 @@
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 from math import isfinite
-from pacemaker_registry.models import RegistryCard, RegistryResult, RegistryPacemaker, RegistryEvent, ResultScore
+from pacemaker_registry.models import RegistryCard, RegistryResult, RegistryPacemaker, RegistryEvent, ResultScore, ResultStatus
 from pacemaker_registry.rating import (
     PaceRatingConfig, calculate_rating_for_difference, calculate_split_rating,
 )
@@ -36,6 +36,12 @@ class ScoredResult:
     checkpoints: tuple = ()
     segments: tuple = ()
     ideal_finish_time: str | None = None
+    status: ResultStatus = ResultStatus.AVAILABLE
+    hidden_reason: str | None = None
+
+    @property
+    def is_public(self) -> bool:
+        return self.event.is_public and self.status == ResultStatus.AVAILABLE
 
     @property
     def rating(self) -> float:
@@ -55,6 +61,8 @@ class ScoredResult:
             self.id, self.event.id, self.event.name, format_distance(self.distance),
             self.target_time, self.chip_time, self.score.finish_rating, self.score.splits_rating,
             self.rating, splits_enabled=self.event.splits_enabled, ideal_finish_time=self.ideal_finish_time,
+            status=self.status, hidden_reason=self.hidden_reason, event_status=self.event.status,
+            event_hidden_reason=self.event.hidden_reason,
         )
 
     def details(self) -> RegistryResult:

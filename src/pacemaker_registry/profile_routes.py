@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from pacemaker_registry import auth, avatars, db
+from pacemaker_registry.models import EventStatus
 from pacemaker_registry.profile_qr import profile_qr_image
 from pacemaker_registry.reviews import list_reviews
 from pacemaker_registry.profiles import (
@@ -99,7 +100,8 @@ def create_profile_router(templates):
             return RedirectResponse(target, status_code=301)
         account = auth.request_account(request)
         qr_url = 'https://pacersreg.ru' + profile.public_path
-        review_events = {result.event_id: result.event_name for result in profile.results}
+        review_events = {result.event_id: result.event_name for result in profile.results
+                         if result.visibility_status == EventStatus.AVAILABLE}
         reviews = []
         reviews_available = True
         try:

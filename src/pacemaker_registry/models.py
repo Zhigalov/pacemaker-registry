@@ -20,6 +20,27 @@ class ResultScore:
     finish_deviation: int
 
 
+class EventStatus(StrEnum):
+    AVAILABLE = 'available'
+    DRAFT = 'draft'
+    PENDING_REVIEW = 'pending_review'
+    HIDDEN = 'hidden'
+
+    @property
+    def label(self) -> str:
+        return {
+            self.AVAILABLE: 'Опубликовано',
+            self.DRAFT: 'Черновик',
+            self.PENDING_REVIEW: 'На модерации',
+            self.HIDDEN: 'Скрыто',
+        }[self]
+
+
+class ResultStatus(StrEnum):
+    AVAILABLE = 'available'
+    HIDDEN = 'hidden'
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryCard:
     id: int
@@ -33,6 +54,21 @@ class RegistryCard:
     rating: float
     splits_enabled: bool = field(default=True, kw_only=True)
     ideal_finish_time: str | None = field(default=None, kw_only=True)
+    status: ResultStatus = field(default=ResultStatus.AVAILABLE, kw_only=True)
+    hidden_reason: str | None = field(default=None, kw_only=True)
+    event_status: EventStatus = field(default=EventStatus.AVAILABLE, kw_only=True)
+    event_hidden_reason: str | None = field(default=None, kw_only=True)
+
+    @property
+    def visibility_status(self) -> EventStatus:
+        return EventStatus.HIDDEN if self.status == ResultStatus.HIDDEN else self.event_status
+
+    @property
+    def visibility_reason(self) -> str:
+        return '\n'.join(reason for reason in (
+            f'Соревнование · {self.event_hidden_reason}' if self.event_hidden_reason else '',
+            f'Выступление · {self.hidden_reason}' if self.hidden_reason else '',
+        ) if reason)
 
     @property
     def target_time_display(self) -> str:
@@ -124,12 +160,6 @@ class PacemakerProfile:
         return self.last_name[0] + self.first_name[0]
 
 
-class EventStatus(StrEnum):
-    AVAILABLE = 'available'
-    DRAFT = 'draft'
-    PENDING_REVIEW = 'pending_review'
-
-
 @dataclass(frozen=True, slots=True)
 class RegistryEvent:
     id: int
@@ -149,6 +179,7 @@ class RegistryEvent:
     city: str | None = None
     is_outdated: bool = False
     distance_km: Decimal | None = None
+    hidden_reason: str | None = None
 
     @property
     def event_date(self) -> date | None:
@@ -164,11 +195,7 @@ class RegistryEvent:
 
     @property
     def status_label(self) -> str:
-        return {
-            EventStatus.DRAFT: 'Черновик',
-            EventStatus.PENDING_REVIEW: 'На модерации',
-            EventStatus.AVAILABLE: 'Опубликовано',
-        }[self.status]
+        return self.status.label
 
     @property
     def formula(self) -> EventRatingConfig:

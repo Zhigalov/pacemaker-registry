@@ -38,6 +38,7 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
         'add-event': 'Добавление соревнования',
         'link-profile': 'Вход и привязка профиля',
         'tips': 'Чаевые через CloudTips',
+        'hidden-results': 'Скрытые соревнования и выступления',
         'questions': 'Поддержка',
     }
     assert response.text.count('<details ') == len(sections)

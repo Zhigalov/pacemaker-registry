@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_visibility_control.html' import visibility_control %}
 {% block title %}{{ details.athlete_name }} · {{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('result-markers.js') }}" defer></script>
@@ -12,10 +13,8 @@
 {% block content %}
 <section class="event-heading">
   <a class="button result-back" href="{{ back_url }}">{{ '← Обратно к списку' if event.is_public else '← К соревнованию' }}</a>
-  {% if not event.is_public %}<span class="event-status event-status--draft">{{ event.status_label }}</span>{% endif %}
-  {% if not event.is_public %}<h1>{{ details.athlete_name }}</h1>{% else %}
+  {% if result.visibility_status != 'available' %}<span class="event-status event-status--{{ result.visibility_status.value }}">{{ result.visibility_status.label }}</span>{% endif %}
   <h1><a class="result-athlete-link" href="/pacemakers/{{ details.pacemaker_id }}">{{ details.athlete_name }} <span class="result-profile-arrow" aria-hidden="true">→</span></a></h1>
-  {% endif %}
   <h2><a href="/events/{{ event.id }}">{{ event.name }}</a>{% if event.distance_km is none %} · {{ result.distance_km }} км{% endif %}</h2>
   <p>Время на флаге: {% if event.target_time_type == 'sub_minute' %}саб-минута{% elif event.target_time_type == 'round' %}ровное{% else %}тип ещё не определён{% endif %}</p>
   <nav class="result-links" aria-label="Ссылки на соревнование">
@@ -30,6 +29,10 @@
     </details>
     {% endif %}
   </nav>
+  {% if signed_in_account and signed_in_account.is_admin and event.status in ('available', 'hidden') %}
+    {% if event.hidden_reason %}<p class="event-note"><strong>Соревнование скрыто</strong> · {{ event.hidden_reason }}</p>{% endif %}
+    {{ visibility_control('/results/' ~ result.id ~ '/visibility', 'Скрыть выступление', result.status == 'hidden', result.hidden_reason) }}
+  {% endif %}
 </section>
 <section class="event-editor" aria-label="Показатели выступления">
   {% if saved %}<p class="success-message success-message--compact" role="status">Настройки финиша сохранены.</p>{% endif %}

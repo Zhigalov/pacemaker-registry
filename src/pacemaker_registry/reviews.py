@@ -80,6 +80,7 @@ def _save_review(pacemaker_id, event_id, token, account_id, score, comment):
             WHERE p.id = %s AND {db.PUBLIC_PACEMAKER} AND (%s::bigint IS NULL OR EXISTS (
                 SELECT 1 FROM race_results rr JOIN events e ON e.id = rr.event_id
                 WHERE rr.pacemaker_id = p.id AND rr.event_id = %s AND e.status = 'available'
+                  AND rr.status = 'available'
             ))
             ON CONFLICT (pacemaker_id, event_id, author_key) DO UPDATE
             SET score = EXCLUDED.score, updated_at = now()

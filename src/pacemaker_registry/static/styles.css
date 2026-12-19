@@ -730,7 +730,7 @@ tbody tr:hover { background: var(--surface-subtle); }
 .filter-label-hint label:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 .filter-hint, .icon-tooltip { width: max-content; max-width: min(18rem, 85vw); padding: .6rem .8rem; border-radius: .6rem; background: var(--ink); color: #fff; font-size: .8rem; line-height: 1.4; box-shadow: 0 4px 16px var(--shadow-soft); }
 .filter-hint { position: absolute; z-index: 5; left: 0; bottom: calc(100% + .55rem); visibility: hidden; opacity: 0; pointer-events: none; }
-.icon-tooltip { position: fixed; z-index: 40; }
+.icon-tooltip { position: fixed; z-index: 40; overflow-wrap: anywhere; white-space: pre-line; }
 .event-format-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .filter-label-hint:hover .filter-hint,
 .registry-filter-field--count:focus-within .filter-hint { visibility: visible; opacity: 1; }
@@ -994,6 +994,16 @@ tbody tr:hover { background: var(--surface-subtle); }
   outline: none;
   transform: translateY(-2px);
 }
+
+.result-summary--draft,
+.result-summary--pending_review,
+.result-summary--hidden { height: auto; }
+.result-summary--draft { background: var(--warning-soft); }
+.result-summary--pending_review { background: var(--accent-soft); }
+.result-summary--hidden { background: var(--surface-subtle); }
+div.result-summary { cursor: default; }
+div.result-summary:hover { transform: none; box-shadow: none; }
+.result-summary .event-status { margin-top: .2rem; }
 
 .result-summary-data {
   display: grid;
@@ -1492,6 +1502,10 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   line-height: 1.5;
 }
 .event-status--draft { background: var(--warning-soft); color: var(--warning-ink); }
+.event-status--hidden { background: var(--surface-subtle); color: var(--ink-soft); }
+.visibility-control { margin-top: .85rem; max-width: 32rem; }
+.visibility-control input { width: 100%; }
+.visibility-control .event-note { overflow-wrap: anywhere; }
 .event-format-icon { display: inline-flex; align-items: center; justify-content: center; gap: .22rem; font-variant-numeric: tabular-nums; }
 .event-status--outdated, .event-format-icon--off { background: var(--surface-subtle); color: var(--muted); }
 .event-format-icon--off { position: relative; }

@@ -1,9 +1,10 @@
 {% from '_icons.html' import icon %}
-{% macro result_card(result, filters=default_filters) -%}
-<a
-class="result-summary"
-href="{{ filters.url('/results/' ~ result.id) }}"
->
+{% macro result_card(result, filters=default_filters, allow_private_links=false) -%}
+{% set status = result.visibility_status %}
+{% set card_tag = 'a' if status == 'available' or allow_private_links else 'div' %}
+<{{ card_tag }} class="result-summary{% if status != 'available' %} result-summary--{{ status.value }}{% endif %}"
+  {% if card_tag == 'a' %}href="{{ filters.url('/results/' ~ result.id) }}"{% endif %}
+  {% if result.visibility_reason %}data-tooltip="{{ result.visibility_reason }}"{% if card_tag == 'div' %} tabindex="0"{% endif %}{% endif %}>
 <span class="result-summary-data">
 <span class="result-summary-head">
 <strong class="result-event-name" title="{{ result.event_name }}">{{ result.event_name }}</strong>
@@ -18,6 +19,7 @@ href="{{ filters.url('/results/' ~ result.id) }}"
 <span class="result-score{% if result.splits_rating is none %} result-score--missing{% endif %}" {% if result.splits_rating is not none %}style="{{ result.splits_rating | rating_color }}"{% endif %} data-tooltip="{% if not result.splits_enabled %}Учёт темпа по отсечкам отключён{% elif result.splits_rating is none %}Недостаточно данных по отсечкам — это не нулевая оценка{% else %}Оценка за темп на отсечках{% endif %}">{{ icon('pace') }}<span class="visually-hidden">Темп {% if not result.splits_enabled %}— учёт отключён{% elif result.splits_rating is none %}— нет данных{% endif %}</span><strong>{% if result.splits_rating is not none %}{{ "%.1f"|format(result.splits_rating)|replace(".", ",") }}{% else %}—{% endif %}</strong></span>
 <span class="result-score result-score--total" style="{{ result.rating | rating_color }}" data-tooltip="Итоговая оценка{% if not result.splits_enabled %} · только финиш, так как учёт темпа выключен{% elif result.splits_rating is none %} · только финиш, так как недостаточно отсечек{% endif %}"><small>Итог</small><strong>{{ "%.1f"|format(result.rating)|replace(".", ",") }}</strong></span>
 </span>
+{% if status != 'available' %}<span class="event-status event-status--{{ status.value }}">{{ status.label }}</span>{% endif %}
 </span>
-</a>
+</{{ card_tag }}>
 {%- endmacro %}

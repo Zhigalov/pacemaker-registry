@@ -75,6 +75,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0023_pacemaker_redirects.sql',
         '0024_ideal_finish_time.sql',
         '0025_event_distances.sql',
+        '0026_result_visibility.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -202,7 +203,9 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
     from pacemaker_registry.reviews import _review_anchor, list_reviews
 
     migrations = migrate.MIGRATIONS_DIR
-    for path in sorted(migrations.glob('*.sql'))[:-1]:
+    for path in sorted(migrations.glob('*.sql')):
+        if path.name >= '0025_event_distances.sql':
+            break
         (tmp_path / path.name).write_bytes(path.read_bytes())
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', tmp_path)
     migrate.migrate()
@@ -246,7 +249,7 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
         connection.execute("INSERT INTO event_moderation_images VALUES (%s, 1, %s)", (request_id, b'image'))
 
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
-    assert migrate.migrate() == ['0025_event_distances.sql']
+    assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql']
     assert migrate.migrate() == []
     long, short = db.get_event(public), db.get_event_for_import(sample(source_event_id='public'))
     assert long.name == 'Общий старт · 21,1 км' and short.name == 'Общий старт · 10 км'
@@ -954,7 +957,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Открытый старт" not in client.get("/events?status=draft").text
     assert db.load_registry().distances == ("10",)
     profile = db.get_pacemaker_profile(opened.pacemaker_id, include_rank=True)
-    assert len(profile.results) == 1 and profile.rank == 1
+    assert len(profile.results) == 2 and profile.rank == 1
     assert db.load_registry(min_events=2).result_count == 0
 
     data = {"target_time_type": "sub_minute", "action": "publish", "splits_enabled": "false",
@@ -996,8 +999,9 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=added#team")
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate#team")
     draft_only, = [r for r in db.get_event_results(event) if r.id != opened.id]
-    assert db.get_pacemaker_profile(draft_only.pacemaker_id) is None
-    assert client.get(f"/pacemakers/{draft_only.pacemaker_id}").status_code == 404
+    assert db.get_pacemaker_profile(draft_only.pacemaker_id, include_rank=True).rank is None
+    profile_page = client.get(f"/pacemakers/{draft_only.pacemaker_id}")
+    assert profile_page.status_code == 200 and 'result-summary--draft' in profile_page.text
     assert client.post(path + "/draft", data=data).status_code == 403
     assert client.post(path + "/draft", data=dict(data, action="save", left_good=-200)).status_code == 422
     assert db.get_event(event.id).is_draft
@@ -1035,6 +1039,96 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).status_code == 403
     actor = captain
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
+
+
+def test_hidden_events_and_results_keep_history_and_recalculate_rating(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    with database() as connection:
+        admin_id, captain_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('admin', true), ('captain', false) RETURNING id"""
+        )]
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    actor = admin
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    client = TestClient(app, follow_redirects=False)
+    event = db.save_race_result(sample(event_name='Городской старт', chip_time='00:50:00'), '00:50').event
+    result, = db.get_event_results(event)
+    db.save_race_result(sample(event_name='Городской старт', athlete_name='Другой Пейсер',
+                               chip_time='00:50:40'), '00:50')
+    draft = db.save_race_result(sample(source_event_id='draft', event_name='Новый старт'), '00:50', captain).event
+    pending = db.save_race_result(sample(source_event_id='pending', event_name='Следующий старт'), '00:50', captain).event
+    assert db.save_event_draft(pending.id, captain, 'round', action='submit', config=None, pace_config=None,
+                              splits_enabled=False, held_on=None, city=None, body='Команда')[0]
+    with database() as connection:
+        connection.execute('UPDATE events SET captain_account_id = %s WHERE id = %s', (captain_id, event.id))
+
+    result_url = f'/results/{result.id}'
+    event_url = f'/events/{event.id}'
+    profile_url = f'/pacemakers/{result.pacemaker_id}'
+    hidden_result = 'Ошибка <хронометража>'
+    hidden_event = 'Ошибочная разметка'
+    assert db.get_pacemaker_profile(result.pacemaker_id, include_rank=True).rank == 1
+    assert 'Скрыть выступление' in client.get(result_url).text
+    assert 'Скрыть соревнование' in client.get(event_url).text
+    actor = captain
+    for path in (result_url, event_url):
+        assert client.post(f'{path}/visibility', data={'action': 'hide', 'reason': hidden_result}).status_code == 403
+        assert client.post(f'{path}/visibility', data={'action': 'restore'}).status_code == 403
+    actor = None
+    assert client.post(f'{event_url}/visibility', data={'action': 'restore'}).status_code == 401
+    actor = admin
+    for path in (result_url, event_url):
+        assert client.post(f'{path}/visibility', data={'action': 'hide', 'reason': '  '}).status_code == 422
+        assert client.post(f'{path}/visibility', data={'action': 'hide', 'reason': hidden_result},
+                           headers={'origin': 'https://other.example'}).status_code == 403
+    assert client.post(f'/events/{pending.id}/visibility',
+                       data={'action': 'hide', 'reason': hidden_event}).status_code == 409
+
+    def set_visibility(path, action, reason=''):
+        response = client.post(f'{path}/visibility', data={'action': action, 'reason': reason})
+        assert response.status_code == 303 and response.headers['location'] == path
+
+    set_visibility(result_url, 'hide', f'  {hidden_result}  ')
+    assert db.list_events(status='available')[0].result_count == 1
+    assert db.load_registry().result_count == 1
+    assert db.get_pacemaker_profile(result.pacemaker_id, include_rank=True).rank is None
+    assert 'Восстановить' in client.get(result_url).text
+    set_visibility(event_url, 'hide', hidden_event)
+    assert db.load_registry().result_count == 0
+    assert db.list_events() == ()
+
+    actor = captain
+    assert client.get(event_url).status_code == client.get(result_url).status_code == 404
+    actor = None
+    assert client.get(event_url).status_code == client.get(result_url).status_code == 404
+    assert 'Городской старт' not in client.get('/events').text
+    assert 'Городской старт' not in client.get('/').text
+    profile_page = client.get(profile_url).text
+    for status in ('hidden', 'draft', 'pending_review'):
+        assert f'result-summary--{status}' in profile_page
+    assert 'Ошибка &lt;хронометража&gt;' in profile_page and hidden_event in profile_page
+    assert f'href="{result_url}?' not in profile_page
+
+    actor = admin
+    assert f'href="{result_url}?' in client.get(profile_url).text
+    set_visibility(event_url, 'restore')
+    assert db.load_registry().result_count == 1
+    assert db.get_result_details(result.id).result.hidden_reason == hidden_result
+    set_visibility(result_url, 'restore')
+    assert db.load_registry().result_count == 2
+    assert db.get_pacemaker_profile(result.pacemaker_id, include_rank=True).rank == 1
+    with database() as connection:
+        rows = connection.execute("""SELECT event_id, result_id, hidden_reason, admin_account_id,
+                                            changed_at IS NOT NULL FROM visibility_changes ORDER BY id""").fetchall()
+    assert rows == [(None, result.id, hidden_result, admin_id, True),
+                    (event.id, None, hidden_event, admin_id, True),
+                    (event.id, None, None, admin_id, True),
+                    (None, result.id, None, admin_id, True)]
 
 
 @pytest.mark.parametrize(("pace", "default_enabled"), [(None, False), ("05:06", False), ("05:00", True)])

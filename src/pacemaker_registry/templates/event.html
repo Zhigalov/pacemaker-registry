@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_visibility_control.html' import visibility_control %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 {% if draft_settings and not signed_in_account.is_admin %}
@@ -25,8 +26,8 @@
 {% block before_main %}{% if notice == 'added' %}<span hidden data-analytics-goal="result_saved"></span>{% elif result %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
 {% block content %}
 <section class="event-heading">
-  <p class="eyebrow"><a href="{{ '/events?status=outdated' if event.is_outdated else '/events' if event.is_public else '/events?status=' ~ event.status.value }}">Соревнования</a>{% if can_edit_event and event.is_public %} / Настройки{% endif %}</p>
-  <div class="event-title-row"><h1>{{ event.name }}</h1><span class="event-status{% if not event.is_public %} event-status--draft{% endif %}">{{ event.status_label }}</span></div>
+  <p class="eyebrow"><a href="{{ '/events?status=outdated' if event.is_outdated else '/events?status=' ~ event.status.value if event.status in ('draft', 'pending_review') else '/events' }}">Соревнования</a>{% if can_edit_event and event.is_public %} / Настройки{% endif %}</p>
+  <div class="event-title-row"><h1>{{ event.name }}</h1><span class="event-status event-status--{{ event.status.value }}">{{ event.status_label }}</span></div>
   {% if event.event_date or event.city %}
   <p class="event-note event-meta">{% include '_event_metadata.html' %}</p>
   {% endif %}
@@ -44,13 +45,16 @@
   <a class="quiet-link" href="/?event_id={{ event.id }}">Результаты соревнования →</a>
   {% endif %}
   {% endif %}
+  {% if signed_in_account and signed_in_account.is_admin and event.status in ('available', 'hidden') %}
+    {{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', event.status == 'hidden', event.hidden_reason) }}
+  {% endif %}
 </section>
 {% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.'} %}
 {% if notice %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
-{% if not event.is_public %}
+{% if event.status in ('draft', 'pending_review') %}
 {% set current_step = 2 if draft_settings else 1 if event.is_draft else 3 %}
 {% set steps = ['Участники', 'Настройки'] %}
 {% if not signed_in_account.is_admin or not event.is_draft %}{% set steps = steps + ['Модерация'] %}{% endif %}
@@ -66,8 +70,10 @@
   {% endfor %}
 </ol>
 {% endif %}
-{% if event.is_outdated %}{% include '_draft_team.html' %}{% endif %}
-{% if not event.is_public and not draft_settings %}
+{% if event.is_outdated or event.status == 'hidden' %}
+  {% include '_draft_team.html' %}
+{% endif %}
+{% if event.status in ('draft', 'pending_review') and not draft_settings %}
 {% if not event.is_draft %}
 <section class="event-editor event-editor-heading moderation-progress">
   <div>

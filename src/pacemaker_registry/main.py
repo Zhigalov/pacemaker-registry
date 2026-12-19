@@ -33,6 +33,7 @@ from pacemaker_registry.db import (
     check_result_event,
     get_sibling_distances,
     get_event_results,
+    set_visibility,
     get_latest_moderation,
     save_event_draft,
     EventAccessError,
@@ -44,7 +45,7 @@ from pacemaker_registry.rating import (
     EventRatingConfig, PaceRatingConfig, parse_pace_rating, pacemaker_rating,
 )
 from pacemaker_registry.imports import InvalidResultUrl, ResultImportError, guess_target_time
-from pacemaker_registry.models import EventStatus, RegistryEvent
+from pacemaker_registry.models import EventStatus, RegistryEvent, ResultStatus
 from pacemaker_registry.registry import score_result
 from pacemaker_registry.sources import load_race_result, result_source_links as _result_source_links
 from pacemaker_registry.times import format_distance, format_target_time, normalize_target_time
@@ -161,7 +162,7 @@ def _load_event_or_404(request: Request, event_id: int):
         event = get_event(event_id)
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить соревнование. Попробуйте позже.") from error
-    if event is None or (not event.is_public and not _can_edit_event(request, event)):
+    if event is None or not _can_view_event(request, event):
         raise HTTPException(404, "Соревнование не найдено.")
     return event
 
@@ -169,6 +170,17 @@ def _load_event_or_404(request: Request, event_id: int):
 def _can_edit_event(request, event):
     account = auth.request_account(request)
     return account is not None and account.can_edit_event(event)
+
+
+def _is_admin(request):
+    account = auth.request_account(request)
+    return bool(account and account.is_admin)
+
+
+def _can_view_event(request, event):
+    if event.status == EventStatus.HIDDEN:
+        return _is_admin(request)
+    return event.is_public or _can_edit_event(request, event)
 
 
 def _require_event_editor(account, event):
@@ -180,9 +192,13 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None):
     try:
-        team_results = get_event_results(event) if (not event.is_public or event.is_outdated) and not draft_settings else ()
+        is_admin = _is_admin(request)
+        team_results = get_event_results(event, include_hidden=is_admin) if (
+            (not event.is_public or event.is_outdated) and not draft_settings
+        ) else ()
         siblings = get_sibling_distances(event, auth.request_account(request)) if event.source_event_id else ()
-        moderation = get_latest_moderation(event.id) if not event.is_public else None
+        in_workflow = event.status in (EventStatus.DRAFT, EventStatus.PENDING_REVIEW)
+        moderation = get_latest_moderation(event.id) if in_workflow else None
         if splits_enabled is None:
             splits_enabled = event.splits_enabled
             # Enabling splits explicitly saves the pace formula, disabling sets the flag to false.
@@ -203,7 +219,9 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
     return templates.TemplateResponse(
         request=request, name="event.html",
         context={
-            "event": event, "can_edit_event": event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, event),
+            "event": event, "can_edit_event": (
+                (event.is_public or event.is_draft) and _can_edit_event(request, event)
+            ),
             "team_results": team_results,
             "siblings": siblings,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
@@ -271,6 +289,29 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
 def event_page(request: Request, event_id: int, saved: bool = False,
                notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn"] | None = None):
     return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
+
+
+def _change_visibility(request, subject, subject_id, path, action, reason):
+    account = auth.require_write(request)
+    if not account.is_admin:
+        raise HTTPException(403, "Видимость может изменить только администратор.")
+    reason = reason.strip()
+    if action == 'hide' and not reason:
+        raise HTTPException(422, "Укажите причину скрытия.")
+    try:
+        changed = set_visibility(subject, subject_id, account.id, hide=action == 'hide', reason=reason)
+    except (PsycopgError, RuntimeError) as error:
+        raise HTTPException(503, "Не удалось изменить видимость. Попробуйте позже.") from error
+    if not changed:
+        raise HTTPException(409, "Статус изменился или действие недоступно.")
+    return RedirectResponse(path, status_code=303)
+
+
+@app.post("/events/{event_id}/visibility")
+def update_event_visibility(request: Request, event_id: int,
+                            action: Annotated[Literal["hide", "restore"], Form()],
+                            reason: Annotated[str, Form(max_length=500)] = ""):
+    return _change_visibility(request, 'event', event_id, f'/events/{event_id}', action, reason)
 
 
 @app.get("/events/{event_id}/draft", response_class=HTMLResponse)
@@ -426,7 +467,9 @@ def _load_result_or_404(request: Request, result_id: int):
         details = get_result_details(result_id)
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результат. Попробуйте позже.") from error
-    if details is None or (not details.event.is_public and not _can_edit_event(request, details.event)):
+    if details is None or not _can_view_event(request, details.event) or (
+        details.result.status == ResultStatus.HIDDEN and not _is_admin(request)
+    ):
         raise HTTPException(404, "Результат не найден.")
     return details
 
@@ -440,7 +483,10 @@ def _result_response(request, details, filters, *,
         request=request, name="result.html",
         context={
             "details": details, "result": details.result, "event": details.event,
-            "can_edit_event": details.event.status != EventStatus.PENDING_REVIEW and _can_edit_event(request, details.event),
+            "can_edit_event": (
+                (details.event.is_public or details.event.is_draft)
+                and details.result.status == ResultStatus.AVAILABLE and _can_edit_event(request, details.event)
+            ),
             "source_url": source_url, "source_event_url": source_event_url,
             "finish_config": asdict(details.event.formula),
             "pace_config": asdict(details.event.pace_formula),
@@ -465,6 +511,13 @@ def result_page(
                             filters, saved=saved)
 
 
+@app.post("/results/{result_id}/visibility")
+def update_result_visibility(request: Request, result_id: int,
+                             action: Annotated[Literal["hide", "restore"], Form()],
+                             reason: Annotated[str, Form(max_length=500)] = ""):
+    return _change_visibility(request, 'result', result_id, f'/results/{result_id}', action, reason)
+
+
 @app.post("/results/{result_id}/target-time", response_class=HTMLResponse)
 def edit_result_target_time(
     request: Request, result_id: int,
@@ -479,8 +532,8 @@ def edit_result_target_time(
     account = auth.require_write(request)
     details = _load_result_or_404(request, result_id)
     _require_event_editor(account, details.event)
-    if details.event.status == EventStatus.PENDING_REVIEW:
-        raise HTTPException(409, "Результат на модерации.")
+    if details.event.status not in (EventStatus.AVAILABLE, EventStatus.DRAFT) or details.result.status == ResultStatus.HIDDEN:
+        raise HTTPException(409, "Результат пока недоступен для редактирования.")
     target_time = target_time.strip()
     if edit_ideal or ideal_finish_time is not None:
         ideal_finish_time = (ideal_finish_time or "").strip()
@@ -551,6 +604,8 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
                                      event=event if event.is_public else None, status_code=403)
             if event and event.status == EventStatus.PENDING_REVIEW:
                 raise ValueError("Соревнование на модерации. Добавление результатов пока недоступно.")
+            if event and event.status == EventStatus.HIDDEN:
+                raise ValueError("Восстановите соревнование перед добавлением результатов.")
             if event and event.target_time_type:
                 result = replace(result, target_time=guess_target_time(result.chip_time, event.target_time_type))
         except (InvalidResultUrl, ValueError) as exception:

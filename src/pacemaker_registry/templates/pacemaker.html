@@ -60,7 +60,7 @@
     <h2 id="performances-title">Выступления <span>{{ profile.results|length }}</span></h2>
   </div>
   {% if profile.results %}<div class="profile-results-grid">
-    {% for result in profile.results %}{{ result_card(result) }}{% endfor %}
+    {% for result in profile.results %}{{ result_card(result, allow_private_links=signed_in_account and signed_in_account.is_admin) }}{% endfor %}
   </div>{% else %}<p class="event-note">В реестре пока нет выступлений этого пейсмейкера.</p>{% endif %}
 </section>
     {% include "_reviews.html" %}
