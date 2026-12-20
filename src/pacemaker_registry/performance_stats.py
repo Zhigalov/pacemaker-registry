@@ -19,12 +19,24 @@ def outside_tolerance(result: ScoredResult) -> float:
     return deviation - min(max(deviation, bounds.left_good), bounds.right_good)
 
 
+def finish_zone(result: ScoredResult) -> str:
+    deviation = result.time_deviation
+    bounds = result.event.formula
+    if deviation < bounds.left_good:
+        return 'early-bad' if deviation < bounds.left_bad else 'early-good'
+    if deviation > bounds.right_good:
+        return 'late-bad' if deviation > bounds.right_bad else 'late-good'
+    return 'within'
+
+
 @dataclass(frozen=True, slots=True)
 class FinishStatistics:
     count: int
-    early: int
+    early_bad: int
+    early_good: int
     within: int
-    late: int
+    late_good: int
+    late_bad: int
     average_absolute: float
     median_absolute: float
     average_signed: float
@@ -35,13 +47,13 @@ class FinishStatistics:
 def _finish_statistics(results: list[ScoredResult]) -> FinishStatistics:
     deviations = [result.time_deviation for result in results]
     absolute = list(map(abs, deviations))
-    excesses = [outside_tolerance(result) for result in results]
-    early = sum(value < 0 for value in excesses)
-    late = sum(value > 0 for value in excesses)
+    excesses = [abs(excess) for result in results if (excess := outside_tolerance(result))]
+    zones = Counter(map(finish_zone, results))
     return FinishStatistics(
-        count=len(results), early=early, within=len(results) - early - late, late=late,
+        count=len(results), early_bad=zones['early-bad'], early_good=zones['early-good'],
+        within=zones['within'], late_good=zones['late-good'], late_bad=zones['late-bad'],
         average_absolute=mean(absolute), median_absolute=median(absolute), average_signed=mean(deviations),
-        average_excess=mean(abs(value) for value in excesses if value) if early or late else None,
+        average_excess=mean(excesses) if excesses else None,
         closest=min(results, key=lambda result: abs(result.time_deviation)),
     )
 
@@ -107,7 +119,7 @@ def recent_performances(results: list[ScoredResult]) -> list[ScoredResult]:
 @dataclass(frozen=True, slots=True)
 class RecentFinish:
     result: ScoredResult
-    mark: str
+    zone: str
     event_median: float
     event_count: int
 
@@ -119,9 +131,7 @@ def _recent_finishes(recent: list[ScoredResult], event_finishes) -> tuple[Recent
     points = []
     for result in recent:
         group = deviations[result.event.id]
-        excess = outside_tolerance(result)
-        mark = 'early' if excess < 0 else 'late' if excess > 0 else 'within'
-        points.append(RecentFinish(result, mark, median(group), len(group)))
+        points.append(RecentFinish(result, finish_zone(result), median(group), len(group)))
     return tuple(points)
 
 

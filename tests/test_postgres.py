@@ -1111,7 +1111,8 @@ def test_profile_statistics_use_official_results_event_tolerances_and_distance_m
                                       WHERE event_id = %s""", (imported.id,))
     result = next(result for result in db.get_event_results(event) if result.last_name == 'Testov')
     stats = db.get_pacemaker_profile(result.pacemaker_id, include_statistics=True).statistics
-    assert (stats.finish.count, stats.finish.within, stats.finish.early, stats.finish.late) == (4, 2, 1, 1)
+    assert (stats.finish.count, stats.finish.within) == (4, 2)
+    assert (stats.finish.early_good, stats.finish.early_bad, stats.finish.late_good, stats.finish.late_bad) == (1, 0, 0, 1)
     assert (stats.finish.average_absolute, stats.finish.median_absolute, stats.finish.average_signed) == (14, 16.5, -5)
     assert stats.finish.closest.time_deviation == 0 and stats.finish.average_excess == 13
     assert stats.year_count == 3 and stats.distance == 40

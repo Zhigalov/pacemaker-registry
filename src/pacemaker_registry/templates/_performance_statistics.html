@@ -14,6 +14,15 @@
   <div><dt>{{ label }}</dt><dd>{{ value }}{% if note %}<small>{{ note }}</small>{% endif %}</dd></div>
 {%- endmacro %}
 
+{% macro outcome_counts(label, good, bad) -%}
+  <li><span>{{ label }}</span>
+    {% for color, count, grade in (('good', good, 'Хорошо'), ('bad', bad, 'Плохо')) %}
+    {% if count %}<strong class="stats-outcome-count stats-{{ color }}" title="{{ grade }}"><span class="visually-hidden">{{ grade }} </span>{{ count }}</strong>{% endif %}
+    {% endfor %}
+    {% if not (good or bad) %}<strong>0</strong>{% endif %}
+  </li>
+{%- endmacro %}
+
 {% macro score_bar(label, score) -%}
   <div class="stats-score" style="--score-width: {{ 10 * (score or 0) }}%">
     <dt>{{ label }}</dt><dd>{% if score is not none %}<strong>{{ number(score) }}</strong> / 10{% else %}—{% endif %}</dd>
@@ -55,6 +64,13 @@
 {%- endmacro %}
 
 {% set finish = stats.finish %}
+{% set chart_zones = {
+  'early-bad': ('bad', 'раньше допуска · плохо'),
+  'early-good': ('good', 'раньше допуска · хорошо'),
+  'within': ('within', 'в допуске'),
+  'late-good': ('good', 'позже допуска · хорошо'),
+  'late-bad': ('bad', 'позже допуска · плохо')
+} %}
 <section class="profile-panel performance-statistics" aria-labelledby="performance-statistics-title">
   <header class="stats-heading">
     <h2 id="performance-statistics-title">Статистика выступлений</h2>
@@ -66,13 +82,16 @@
       <div>
         <p class="stats-tolerance"><strong>{{ percent(finish.within, finish.count) }}</strong><span>{{ finish.within }} из {{ finish.count }} финишей в допуске</span></p>
         <div class="stats-distribution" aria-hidden="true">
-          {% for mark, count in (('early', finish.early), ('within', finish.within), ('late', finish.late)) %}
+          {% for mark, count in (
+            ('bad', finish.early_bad), ('good', finish.early_good), ('within', finish.within),
+            ('good', finish.late_good), ('bad', finish.late_bad)
+          ) %}
           {% if count %}<span class="stats-{{ mark }}" style="flex-grow: {{ count }}"></span>{% endif %}
           {% endfor %}
         </div>
         <ul class="stats-outcomes">
-          <li class="stats-early"><span>Раньше допуска</span> <strong>{{ finish.early }}</strong></li>
-          <li class="stats-late"><span>Позже допуска</span> <strong>{{ finish.late }}</strong></li>
+          {{ outcome_counts('Раньше допуска', finish.early_good, finish.early_bad) }}
+          {{ outcome_counts('Позже допуска', finish.late_good, finish.late_bad) }}
         </ul>
         <dl class="stats-measures">
           {{ finish_measure('В среднем от флага', number(finish.average_absolute) ~ ' с') }}
@@ -99,8 +118,8 @@
             {% set date_label = race.event.held_on.strftime('%d.%m.%Y') %}
             {% set position = (50 - 50 * race.time_deviation / stats.chart_bound)|round(2) %}
             {% set comparison = 'Медиана по дистанции ' ~ signed(point.event_median) ~ ' с · результатов ' ~ point.event_count %}
-            {% set label = {'early': 'раньше допуска', 'within': 'в допуске', 'late': 'позже допуска'}[point.mark] %}
-            <a class="stats-chart-start stats-{{ point.mark }}" href="/results/{{ race.id }}"
+            {% set color, label = chart_zones[point.zone] %}
+            <a class="stats-chart-start stats-{{ color }}" href="/results/{{ race.id }}"
                style="--finish-y: {{ position }}%; --team-y: {{ (50 - 50 * point.event_median / stats.chart_bound)|round(2) }}%;"
                data-tooltip="{{ race.event.name }} · {{ date_label }}&#10;{{ signed(race.time_deviation) }} с · {{ label }}&#10;{{ comparison }}"
                aria-label="{{ race.event.name }}, {{ date_label }}, {{ signed(race.time_deviation) }} с, {{ label }}, {{ comparison }}">
@@ -117,7 +136,7 @@
           </div>
         </div>
         <figcaption class="stats-caption">
-          0 — время на флаге. Цвет показывает, уложился ли финиш в допуск этого старта.
+          0 — время на флаге. Зелёный — в допуске, жёлтый — хорошо, красный — плохо.
           <span class="stats-team-legend"><i aria-hidden="true"></i> Медиана финишных отклонений на дистанции. У каждого пейсмейкера отсчёт от своего флага.</span>
         </figcaption>
       </figure>

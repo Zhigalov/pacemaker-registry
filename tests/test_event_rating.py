@@ -1,5 +1,6 @@
 from dataclasses import asdict, replace
 from datetime import date
+from decimal import Decimal
 from math import exp
 
 import pytest
@@ -7,10 +8,13 @@ from httpx import ASGITransport, AsyncClient
 
 from pacemaker_registry.db import RegistryEvent
 from pacemaker_registry.main import app, asset_url
+from pacemaker_registry.performance_stats import finish_zone
 from pacemaker_registry.rating import (
     EventRatingConfig, calculate_rating_for_difference as score,
     default_event_rating, parse_event_rating, rating_color_style,
 )
+from pacemaker_registry.registry import score_result
+from pacemaker_registry.times import format_duration
 
 pytestmark = pytest.mark.usefixtures("admin_session")
 
@@ -34,6 +38,16 @@ def test_sub_minute_five_zones(seconds, expected):
 ])
 def test_round_time_defaults(seconds, expected):
     assert score(seconds, default_event_rating("round")) == pytest.approx(expected)
+
+
+def test_profile_finishes_use_both_yellow_and_red_zones_on_each_side():
+    event = RegistryEvent(1, "Старт", rating_config=EventRatingConfig(left_bad=-30, right_bad=10))
+    for seconds, expected in (
+        (-31, 'early-bad'), (-30, 'early-good'), (-18, 'early-good'), (-15, 'within'),
+        (0, 'within'), (3, 'late-good'), (10, 'late-good'), (11, 'late-bad'),
+    ):
+        result = score_result(1, event, Decimal(10), '00:50', format_duration(3000 + seconds), None, ())
+        assert finish_zone(result) == expected
 
 
 def test_config_handles_collapsed_zones_without_jumps_and_never_zero():
