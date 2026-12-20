@@ -154,6 +154,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0028_event_organizers.sql',
         '0029_backfill_event_organizers.sql',
         '0030_pacemaker_registry_visibility.sql',
+        '0031_did_not_finish.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -329,7 +330,7 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
     assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql', '0027_manual_results.sql',
                                  '0028_event_organizers.sql', '0029_backfill_event_organizers.sql',
-                                 '0030_pacemaker_registry_visibility.sql']
+                                 '0030_pacemaker_registry_visibility.sql', '0031_did_not_finish.sql']
     assert migrate.migrate() == []
     long = db.get_event(public)
     short = db.get_event_for_import(sample(source_event_id=long.source_event_id))
@@ -1253,6 +1254,89 @@ def test_only_admin_can_change_published_event_organizer(database, monkeypatch, 
     actor = None
     new_link = f"/events?status=all&amp;organizer_id={updated.organizer_id}"
     assert f'href="{new_link}">Новый клуб</a>' in client.get(page).text
+
+
+def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry import main
+
+    migrate.migrate()
+    with database() as connection:
+        captain_id, outsider_id, admin_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('captain', false), ('outsider', false), ('admin', true) RETURNING id"""
+        )]
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    actor = captain
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    client = TestClient(main.app, follow_redirects=False)
+    form = '/add/manual?dnf=true'
+    data = {'intent': 'preview', 'event_name': 'Учебная десятка', 'held_on': str(date.today()),
+            'distance_km': '10', 'athlete_name': 'Иванов Иван', 'target_time': '50:00',
+            'time_source': 'Капитан подтвердил сход на 7 км'}
+    assert 'Добавить сход' in client.get('/add').text
+    assert 'name="chip_time"' not in client.get(form).text
+    assert client.post('/add/manual', data=dict(data, chip_time='49:55')).status_code == 403
+    assert client.post(form, data=dict(data, chip_time='49:55')).status_code == 422
+    assert client.post(form, data=dict(data, time_source='')).status_code == 422
+    preview = client.post(form, data=data)
+    assert preview.status_code == 200 and '<dd>Сход</dd>' in preview.text
+    saved = client.post(form, data=dict(data, intent='save'))
+    assert saved.status_code == 303
+    event_url = saved.headers['location'].split('?')[0]
+    event_id = int(event_url.rsplit('/', 1)[1])
+    event = db.get_event(event_id)
+    dnf, = db.get_event_results(event)
+    assert event.is_draft and event.captain_account_id == captain.id
+    assert dnf.is_dnf and dnf.chip_time is None and dnf.rating == 0
+    repeat = client.post(form, data=dict(data, intent='save', event_id=event_id))
+    assert repeat.headers['location'] == event_url + '?notice=duplicate#team'
+    assert db.load_registry().result_count == 0
+
+    actor = auth.SignedInAccount(outsider_id, 'outsider', None)
+    assert client.get(form + f'&event_id={event_id}').status_code == 404
+    assert client.post(form, data=dict(data, intent='save', event_id=event_id)).status_code == 422
+    actor = admin
+    assert db.save_event_draft(event_id, admin, 'round', action='publish', config=None, pace_config=None,
+                              splits_enabled=False, held_on=event.held_on, city=None, organizer='Клуб')[0]
+    actor = None
+    result_url = f'/results/{dnf.id}'
+    assert client.post(form, data=data).status_code == 401
+    assert 'Сход' in client.get(event_url).text
+    assert 'Сход' in client.get('/').text
+    result_page = client.get(result_url)
+    assert '0 из 10' in result_page.text and 'data-rating-widget' not in result_page.text
+    profile = db.get_pacemaker_profile(dnf.pacemaker_id, include_rank=True, include_statistics=True)
+    assert profile.rank == 1 and profile.statistics is None and not profile.achievements
+    assert db.load_registry(event_id=event_id).result_count == 1
+
+    # A corrected protocol can turn the same entry into an ordinary finish.
+    actor = captain
+    official = sample(source_event_id='official-dnf-example', event_name='Учебная десятка',
+                      held_on=event.held_on, athlete_name='Иванов Иван')
+
+    async def fetch(url):
+        return official
+
+    monkeypatch.setattr(main, 'load_race_result', fetch)
+    imported = client.post('/add', data={'result_url': official.source_url})
+    assert f'name="complete_manual_id" value="{dnf.id}"' in imported.text
+    corrected = client.post('/results', data={'result_url': official.source_url, 'target_time': '00:50',
+                                             'event_id': event_id, 'complete_manual_id': dnf.id})
+    assert corrected.status_code == 303
+    updated, = db.get_event_results(db.get_event(event_id))
+    assert updated.id == dnf.id and not updated.is_dnf and updated.chip_time == official.chip_time
+
+    official = replace(official, athlete_name='Петров Пётр', source_participant_id=str(uuid4()),
+                       source_url='https://results.runc.run/event/test/result/2/', chip_time=None,
+                       target_time='', pace='', checkpoints=(), is_dnf=True)
+    from_protocol = client.post('/add', data={'result_url': official.source_url})
+    assert from_protocol.status_code == 200 and '<dd>Сход</dd>' in from_protocol.text
+    assert client.post('/results', data={'result_url': official.source_url, 'target_time': '00:50',
+                                       'event_id': event_id}).status_code == 303
+    imported_dnf, = [entry for entry in db.get_event_results(db.get_event(event_id)) if entry.is_dnf]
+    assert imported_dnf.chip_time is None and not imported_dnf.is_manual and imported_dnf.rating == 0
 
 
 def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin_session):

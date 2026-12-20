@@ -22,10 +22,10 @@ class ScoredResult:
     event: RegistryEvent
     distance: Decimal
     target_time: str
-    chip_time: str
+    chip_time: str | None
     score: ResultScore
     target_seconds: int
-    chip_seconds: int
+    chip_seconds: int | None
     pacemaker_id: int = 0
     last_name: str = ""
     first_name: str = ""
@@ -42,6 +42,7 @@ class ScoredResult:
     time_source: str | None = None
     time_confirmed: bool = True
     pacemaker_registry_hidden: bool = False
+    is_dnf: bool = False
 
     @property
     def is_public(self) -> bool:
@@ -52,11 +53,13 @@ class ScoredResult:
         return self.score.rating
 
     @property
-    def time_deviation(self) -> int:
+    def time_deviation(self) -> int | None:
         return self.score.finish_deviation
 
     @property
-    def ideal_finish_deviation(self) -> int:
+    def ideal_finish_deviation(self) -> int | None:
+        if self.chip_seconds is None:
+            return None
         ideal = _target_time_seconds(self.ideal_finish_time) if self.ideal_finish_time else self.target_seconds
         return self.chip_seconds - ideal
 
@@ -67,13 +70,14 @@ class ScoredResult:
             self.rating, splits_enabled=self.event.splits_enabled, ideal_finish_time=self.ideal_finish_time,
             status=self.status, hidden_reason=self.hidden_reason, event_status=self.event.status,
             event_hidden_reason=self.event.hidden_reason,
-            is_manual=self.is_manual, time_confirmed=self.time_confirmed,
+            is_manual=self.is_manual, time_confirmed=self.time_confirmed, is_dnf=self.is_dnf,
         )
 
     def details(self) -> RegistryResult:
         return RegistryResult(
             **asdict(self.card()), target_pace=format_pace(self.target_seconds, self.distance) + " /км",
-            actual_pace=self.actual_pace, time_difference=_format_time_difference(self.score.finish_deviation),
+            actual_pace=self.actual_pace,
+            time_difference=_format_time_difference(self.score.finish_deviation) if not self.is_dnf else '—',
             checkpoints=self.checkpoints, finish_deviation=self.score.finish_deviation,
             time_source=self.time_source,
             pace_markers=tuple({"label": str(point.get("distance_km", "?")) + " км",
@@ -83,8 +87,11 @@ class ScoredResult:
 
 
 def score_result(result_id, event, distance, target_time, chip_time, actual_pace, checkpoints,
-                 *, details=False, collect_segments=False, **metadata) -> ScoredResult:
+                 *, details=False, collect_segments=False, is_dnf=False, **metadata) -> ScoredResult:
     target = _target_time_seconds(target_time)
+    if is_dnf:
+        return ScoredResult(result_id, event, distance, target_time, None,
+                            ResultScore(0.0, None, 0.0, None), target, None, is_dnf=True, **metadata)
     chip = elapsed_seconds(chip_time)
     segments = _rated_segments(target, distance, checkpoints, event.pace_formula) if event.splits_enabled else ()
     if details or collect_segments:

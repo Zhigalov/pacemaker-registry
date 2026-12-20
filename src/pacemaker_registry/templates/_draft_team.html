@@ -5,7 +5,12 @@
   {% include '_event_team_list.html' %}
 {% if event.is_draft %}
   {% with import_action='/events/' ~ event.id ~ '/preview-result', embedded=true %}{% include '_import_form.html' %}{% endwith %}
-  {% if signed_in_account and signed_in_account.is_admin %}<p><a class="quiet-link" href="/add/manual?event_id={{ event.id }}">Добавить вручную →</a></p>{% endif %}
+{% endif %}
+{% if can_edit_event %}
+  <div class="result-links">
+    <a class="quiet-link" href="/add/manual?dnf=true&amp;event_id={{ event.id }}">Добавить сход</a>
+    {% if event.is_draft and signed_in_account.is_admin %}<a class="quiet-link" href="/add/manual?event_id={{ event.id }}">Добавить вручную →</a>{% endif %}
+  </div>
 {% endif %}
 </section>
 {% if event.is_draft %}

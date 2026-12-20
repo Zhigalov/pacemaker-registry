@@ -4,7 +4,7 @@ from datetime import date
 import httpx
 import pytest
 
-from pacemaker_registry.imports import Checkpoint, InvalidResultUrl, guess_target_time
+from pacemaker_registry.imports import Checkpoint, InvalidResultUrl, ResultImportError, guess_target_time
 from pacemaker_registry.russiarunning import _load_organizer, parse_participant_url, parse_result_payloads
 
 
@@ -47,6 +47,21 @@ def test_parse_participant_url() -> None:
 def test_parse_participant_url_rejects_unsafe_urls(url: str) -> None:
     with pytest.raises(InvalidResultUrl):
         parse_participant_url(url)
+
+
+def test_protocol_status_distinguishes_dnf_dns_and_missing_time():
+    link = parse_participant_url(RESULT_URL)
+    event = {'id': 'race-event', 'title': 'Забег', 'races': [{'code': '21km', 'distance': 21.1}]}
+    participant = {'fullName': 'Иванов Иван', 'status': 1}
+    profile = {'result': {'results': [participant]}}
+    result = parse_result_payloads(link, event, {}, profile)
+    assert result.is_dnf and result.chip_time is None and result.distance_km == '21,1'
+    participant['status'] = 3
+    with pytest.raises(ResultImportError, match='невыход на старт'):
+        parse_result_payloads(link, event, {}, profile)
+    del participant['status']
+    with pytest.raises(ResultImportError, match='нет финишного времени'):
+        parse_result_payloads(link, event, {}, profile)
 
 
 def test_parse_result_uses_chip_time_and_absolute_checkpoint_time() -> None:

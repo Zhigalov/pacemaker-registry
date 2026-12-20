@@ -65,3 +65,17 @@ def test_serious_misses_grow_with_severity_and_repetition():
     short_loss = pacemaker_rating([ten] * 4) - pacemaker_rating([ten] * 2 + [three] * 2)
     long_loss = pacemaker_rating([ten] * 20) - pacemaker_rating([ten] * 18 + [three] * 2)
     assert short_loss > long_loss
+
+
+def test_dnf_uses_serious_miss_penalty_without_a_fictitious_finish():
+    dnf = score_result(1, EVENT, Decimal("42.195"), "03:00", None, None, (), is_dnf=True)
+    assert dnf.rating == 0
+    assert dnf.ideal_finish_deviation is dnf.time_deviation is None
+    history = [performance()] * 10
+    initial = pacemaker_rating(history)
+    once = pacemaker_rating(history + [dnf])
+    twice = pacemaker_rating(history + [dnf] * 2)
+    three_times = pacemaker_rating(history + [dnf] * 3)
+    assert 0 < initial - once < 0.4
+    assert once - twice > initial - once
+    assert initial - three_times > 1.5

@@ -32,25 +32,27 @@ if (manualForm) {
   const list = manualForm.querySelector('[data-checkpoint-list]');
   const template = manualForm.querySelector('[data-checkpoint-template]');
   const addButton = manualForm.querySelector('[data-add-checkpoint]');
-  const limit = Number(manualForm.dataset.maxCheckpoints);
-  function updateLimit() {
-    addButton.disabled = list.children.length >= limit;
+  if (list && template && addButton) {
+    const limit = Number(manualForm.dataset.maxCheckpoints);
+    function updateLimit() {
+      addButton.disabled = list.children.length >= limit;
+    }
+    addButton.addEventListener('click', () => {
+      if (list.children.length >= limit) return;
+      list.append(template.content.cloneNode(true));
+      list.lastElementChild.querySelector('input').focus();
+      updateLimit();
+    });
+    list.addEventListener('click', event => {
+      const remove = event.target.closest('[data-remove-checkpoint]');
+      if (!remove) return;
+      const row = remove.closest('.manual-checkpoint');
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (next?.querySelector('[data-remove-checkpoint]') || addButton).focus();
+      updateLimit();
+    });
+    updateLimit();
   }
-  addButton.addEventListener('click', () => {
-    if (list.children.length >= limit) return;
-    list.append(template.content.cloneNode(true));
-    list.lastElementChild.querySelector('input').focus();
-    updateLimit();
-  });
-  list.addEventListener('click', event => {
-    const remove = event.target.closest('[data-remove-checkpoint]');
-    if (!remove) return;
-    const row = remove.closest('.manual-checkpoint');
-    const next = row.nextElementSibling || row.previousElementSibling;
-    row.remove();
-    (next?.querySelector('[data-remove-checkpoint]') || addButton).focus();
-    updateLimit();
-  });
-  updateLimit();
 }
 document.getElementById('result-title')?.scrollIntoView({block: 'start'});

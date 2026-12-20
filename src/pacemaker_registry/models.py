@@ -18,7 +18,7 @@ class ResultScore:
     finish_rating: float
     splits_rating: float | None
     rating: float
-    finish_deviation: int
+    finish_deviation: int | None
 
 
 class EventStatus(StrEnum):
@@ -49,7 +49,7 @@ class RegistryCard:
     event_name: str
     distance_km: str
     target_time: str
-    chip_time: str
+    chip_time: str | None
     finish_rating: float
     splits_rating: float | None
     rating: float
@@ -61,6 +61,7 @@ class RegistryCard:
     event_hidden_reason: str | None = field(default=None, kw_only=True)
     is_manual: bool = field(default=False, kw_only=True)
     time_confirmed: bool = field(default=True, kw_only=True)
+    is_dnf: bool = field(default=False, kw_only=True)
 
     @property
     def visibility_status(self) -> EventStatus:
@@ -79,19 +80,22 @@ class RegistryCard:
 
     @property
     def chip_time_display(self) -> str:
-        return format_duration(elapsed_seconds(self.chip_time))
+        return format_duration(elapsed_seconds(self.chip_time)) if self.chip_time is not None else '—'
 
     @property
-    def time_deviation(self) -> int:
-        return _time_difference_seconds(self.target_time, self.chip_time)
+    def time_deviation(self) -> int | None:
+        return _time_difference_seconds(self.target_time, self.chip_time) if self.chip_time is not None else None
 
     @property
-    def ideal_finish_deviation(self) -> int:
-        return _time_difference_seconds(self.ideal_finish_time or self.target_time, self.chip_time)
+    def ideal_finish_deviation(self) -> int | None:
+        return (_time_difference_seconds(self.ideal_finish_time or self.target_time, self.chip_time)
+                if self.chip_time is not None else None)
 
     @property
     def finish_difference_display(self) -> str:
         difference = self.time_deviation
+        if difference is None:
+            return '—'
         sign = "+" if difference > 0 else "−" if difference < 0 else ""
         return f"{sign}{abs(difference)} с"
 
@@ -103,7 +107,7 @@ class RegistryResult(RegistryCard):
     actual_pace: str
     time_difference: str
     checkpoints: tuple[dict[str, str], ...]
-    finish_deviation: int = 0
+    finish_deviation: int | None = 0
     pace_markers: tuple[dict[str, Any], ...] = ()
     time_source: str | None = None
 
@@ -126,8 +130,8 @@ class RegistryPacemaker:
 
     @property
     def mean_finish_deviation(self) -> float:
-        return (sum(abs(result.ideal_finish_deviation)
-                    for result in self.results) / len(self.results)) if self.results else float("inf")
+        deviations = [abs(deviation) for result in self.results if (deviation := result.ideal_finish_deviation) is not None]
+        return sum(deviations) / len(deviations) if deviations else float("inf")
 
 
 @dataclass(frozen=True, slots=True)

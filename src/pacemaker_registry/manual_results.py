@@ -1,4 +1,4 @@
-"""Administrator entry for results that cannot be imported from a protocol."""
+"""Manual entry for finishes and withdrawals that are missing from the protocol."""
 from datetime import date
 from decimal import Decimal
 import json
@@ -81,7 +81,7 @@ def _checkpoints(rows, distance, finish):
     return tuple(points)
 
 
-def _parse_result(values, rows, pacemakers, events):
+def _parse_result(values, rows, pacemakers, events, *, dnf=False):
     event_id = _positive_id(values['event_id'])
     event = next((event for event in events if event.id == event_id), None)
     if event_id and event is None:
@@ -112,39 +112,50 @@ def _parse_result(values, rows, pacemakers, events):
             pacemaker_id = matches[0]
         if len(full_name.split()) < 2:
             raise ValueError('Укажите фамилию и имя пейсмейкера.')
-    finish = _elapsed(values['chip_time'], 'Время финиша')
     target_time = normalize_target_time(values['target_time'], minutes_seconds=True)
-    source = _text(values['time_source'], 'Источник времени', 1000)
+    if dnf and (values['chip_time'] or values['time_confirmed'] or rows):
+        raise ValueError('У схода нет финишного времени и отсечек.')
+    finish = None if dnf else _elapsed(values['chip_time'], 'Время финиша')
+    source = _text(values['time_source'], 'Подтверждение схода' if dnf else 'Источник времени', 1000)
     return event, ManualResult(
-        full_name, event_source, str(uuid4()), event_name, format_distance(distance), format_elapsed_time(finish),
-        target_time, format_pace(finish, distance) + ' /км', _checkpoints(rows, distance, finish), '',
+        full_name, event_source, str(uuid4()), event_name, format_distance(distance),
+        format_elapsed_time(finish) if finish is not None else None, target_time,
+        format_pace(finish, distance) + ' /км' if finish is not None else '',
+        _checkpoints(rows, distance, finish) if finish is not None else (), '',
         held_on, city, pacemaker_id=pacemaker_id, time_source=source, time_confirmed=values['time_confirmed'] == 'true',
+        is_dnf=dnf,
     )
 
 
 def create_manual_results_router(templates):
     router = APIRouter()
 
-    def page(request, values, rows=(), *, result=None, event=None, choices=None, error=None, status_code=200):
-        if choices is None:
-            choices = db.manual_result_choices()
+    def page(request, values, choices, rows=(), *, dnf=False, result=None, event=None, error=None, status_code=200):
         return templates.TemplateResponse(request=request, name='manual_result.html', status_code=status_code,
             context={'values': values, 'rows': rows, 'pacemakers': choices[0], 'events': choices[1], 'cities': choices[2],
                      'result': result, 'event': event, 'error': error, 'max_checkpoints': MAX_CHECKPOINTS,
-                     'manual_entry': True})
+                     'manual_entry': True, 'manual_dnf': dnf,
+                     'manual_action': '/add/manual?dnf=true' if dnf else '/add/manual'})
 
     @router.get('/add/manual')
-    def manual_form(request: Request, event_id: Annotated[int, Query(ge=0, lt=2**63)] = 0):
-        _require_admin(auth.require_account(request))
+    def manual_form(request: Request, event_id: Annotated[int, Query(ge=0, lt=2**63)] = 0, dnf: bool = False):
+        account = auth.require_account(request)
+        if not dnf:
+            _require_admin(account)
         try:
-            return page(request, {'event_id': str(event_id), 'pacemaker_id': '0'})
+            choices = db.manual_result_choices(account)
+            event = next((event for event in choices[1] if event.id == event_id), None)
+            if event_id and event is None:
+                raise HTTPException(404, 'Соревнование недоступно для добавления.')
+            return page(request, {'event_id': str(event_id), 'pacemaker_id': '0'}, choices, dnf=dnf, event=event)
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось загрузить форму добавления.') from error
 
     @router.post('/add/manual')
-    async def manual_result(request: Request):
+    async def manual_result(request: Request, dnf: bool = False):
         account = auth.require_write(request)
-        _require_admin(account)
+        if not dnf:
+            _require_admin(account)
         content_length = request.headers.get('content-length', '0')
         if not content_length.isdecimal():
             raise HTTPException(400, 'Некорректный размер формы.')
@@ -159,19 +170,19 @@ def create_manual_results_router(templates):
             raise HTTPException(422, 'Проверьте список контрольных точек.')
         rows = [(str(distance).strip(), str(time).strip()) for distance, time in zip(distances, times)]
         try:
-            choices = await run_in_threadpool(db.manual_result_choices)
+            choices = await run_in_threadpool(db.manual_result_choices, account)
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось загрузить форму добавления.') from error
         try:
-            event, result = _parse_result(values, rows, choices[0], choices[1])
+            event, result = _parse_result(values, rows, choices[0], choices[1], dnf=dnf)
             if intent == 'preview':
-                return page(request, values, rows, result=result, event=event, choices=choices)
+                return page(request, values, choices, rows, dnf=dnf, result=result, event=event)
             if intent != 'save':
                 raise ValueError('Выберите действие.')
             saved = await run_in_threadpool(db.save_race_result, result, result.target_time, account,
                                             event_id=event.id if event else None)
         except (ValueError, ResultImportError) as error:
-            return page(request, values, rows, error=str(error), choices=choices, status_code=422)
+            return page(request, values, choices, rows, dnf=dnf, error=str(error), status_code=422)
         except PermissionError as error:
             raise HTTPException(403, str(error)) from error
         except (PsycopgError, RuntimeError) as error:

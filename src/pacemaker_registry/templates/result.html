@@ -19,6 +19,7 @@
   <div class="event-title-row">
     <h1>{{ details.athlete_name }}</h1>
     {% if result.is_manual %}{{ manual_badge(focusable=true) }}{% endif %}
+    {% if result.is_dnf %}<span class="result-score" style="{{ 0 | rating_color }}">Сход</span>{% endif %}
     {% if result.visibility_status != 'available' %}<span class="event-status event-status--{{ result.visibility_status.value }}">{{ result.visibility_status.label }}</span>{% endif %}
   </div>
   <p class="event-meta">
@@ -33,7 +34,7 @@
     {% if source_event_url %}<a class="quiet-link" href="{{ source_event_url }}" target="_blank" rel="noopener noreferrer">Старт у организатора <span aria-hidden="true">↗</span></a>{% endif %}
     {% if source_url %}<a class="quiet-link" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Результат у организатора <span aria-hidden="true">↗</span></a>{% endif %}
   </nav>
-  {% if result.is_manual %}<p class="event-note">Источник времени · {{ result.time_source }}</p>{% endif %}
+  {% if result.is_manual %}<p class="event-note">{{ 'Подтверждение схода' if result.is_dnf else 'Источник времени' }} · {{ result.time_source }}</p>{% endif %}
 </header>
 <section class="event-editor" aria-label="Показатели выступления">
   {% if saved %}<p class="success-message success-message--compact" role="status">Настройки финиша сохранены.</p>{% endif %}
@@ -46,8 +47,10 @@
     <form method="post" action="{{ edit_url }}">
       <input type="hidden" name="previous_target_time" value="{{ result.target_time }}">
       <input type="hidden" name="target_time_format" value="duration">
+      {% if not result.is_dnf %}
       <input type="hidden" name="previous_ideal_finish_time" value="{{ result.ideal_finish_time or '' }}">
       <input type="hidden" name="edit_ideal" value="true">
+      {% endif %}
       <div class="flag-editor-controls">
         <div>
           <label for="flag-time">Время на флаге</label>
@@ -56,15 +59,15 @@
                  placeholder="27:30" autocomplete="off" aria-describedby="flag-hint{% if error %} flag-error{% endif %}"
                  {% if error %}aria-invalid="true"{% endif %}>
         </div>
-        <div>
+        {% if not result.is_dnf %}<div>
           <label for="ideal-finish-time">Идеальное время финиша</label>
           <input id="ideal-finish-time" name="ideal_finish_time" type="text" value="{{ ideal_finish_time_value }}"
                  maxlength="8" pattern="[0-5]?[0-9]:[0-5][0-9]|[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]"
                  placeholder="{{ result.target_time_display }}" autocomplete="off" aria-describedby="flag-hint">
-        </div>
+        </div>{% endif %}
         <button type="submit" class="button button--primary">Сохранить</button>
       </div>
-      <p class="event-note" id="flag-hint">Вводите время в формате ММ:СС или ЧЧ:ММ:СС. Укажите отдельный идеал, если организатор его задал. Пустое поле означает, что идеал совпадает со временем на флаге.</p>
+      <p class="event-note" id="flag-hint">Вводите время в формате ММ:СС или ЧЧ:ММ:СС.{% if not result.is_dnf %} Укажите отдельный идеал, если организатор его задал. Пустое поле означает, что идеал совпадает со временем на флаге.{% endif %}</p>
       {% if error %}<p class="error-message" id="flag-error" role="alert">{{ error }}</p>{% endif %}
     </form>
   </details>
@@ -80,12 +83,18 @@
     {% if ideal_finish_time_display %}
     <div><dt>Идеальное время финиша</dt><dd>{{ ideal_finish_time_display }}</dd></div>
     {% endif %}
+    {% if not result.is_dnf %}
     <div><dt>{{ 'Время финиша' if result.is_manual else 'Факт · чип-тайм' }}</dt><dd>{{ result.chip_time }}</dd></div>
     <div><dt>Отклонение финиша</dt><dd>{{ result.time_difference }}</dd></div>
+    {% endif %}
     <div><dt>Целевой темп</dt><dd>{{ result.target_pace }}</dd></div>
+    {% if not result.is_dnf %}
     <div><dt>Фактический темп</dt><dd>{{ result.actual_pace }}</dd></div>
+    {% endif %}
   </dl>
-  {% if result.time_confirmed %}
+  {% if result.is_dnf %}
+  <p class="event-note">Сход учитывается в рейтинге как серьёзный промах с оценкой 0 из 10.</p>
+  {% elif result.time_confirmed %}
   <div class="result-scorecards">
     <div style="{{ result.finish_rating | rating_color }}"><span>Финиш</span><strong>{{ '%.1f'|format(result.finish_rating)|replace('.', ',') }}<small> / 10</small></strong></div>
     <div {% if result.splits_rating is not none %}style="{{ result.splits_rating | rating_color }}"{% endif %}><span>Темп на отрезках</span><strong>{% if result.splits_rating is not none %}{{ '%.1f'|format(result.splits_rating)|replace('.', ',') }}<small> / 10</small>{% else %}—{% endif %}</strong></div>
@@ -94,6 +103,7 @@
   <p class="event-note">{% if not event.splits_enabled %}Учёт отсечек выключен для этого соревнования: итог равен оценке за финиш.{% elif result.splits_rating is none %}Недостаточно данных по отсечкам для оценки темпа: итог равен оценке за финиш.{% else %}Итог: 60% финиш + 40% темп. Оценки темпа взвешены по длине отрезков.{% endif %}</p>
   {% else %}<p class="event-note">Время не подтверждено. Выступление показано без оценки.</p>{% endif %}
 </section>
+{% if not result.is_dnf %}
 <section class="event-editor result-checkpoints" aria-labelledby="checkpoints-title">
   <h2 id="checkpoints-title">Все контрольные точки <span class="event-note">· {{ result.checkpoints|length }}</span></h2>
   {% if result.checkpoints %}
@@ -126,6 +136,7 @@
   {% if result.pace_markers %}<p class="event-note">Метки подписаны километром окончания отрезка. Наведите, нажмите или выберите подпись клавишей Tab, чтобы увидеть отклонение и балл. Минус — быстрее целевого темпа, плюс — медленнее.</p>{% endif %}
   {% if result.pace_markers|length < result.checkpoints|length %}<p class="event-note">Отсечки без корректного темпа или длины отрезка не нанесены на график.</p>{% endif %}
 </section>
+{% endif %}
 {% endif %}
 {% endif %}
 <a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>

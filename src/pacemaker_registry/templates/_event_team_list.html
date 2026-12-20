@@ -7,7 +7,8 @@
         <span class="event-status event-status--hidden" title="{{ entry.hidden_reason }}">Скрыто</span>{% endif %}</a>
       <span>{{ entry.card().distance_km }} км</span>
       <span>Флаг <strong>{{ entry.target_time | flag_time }}</strong></span>
-      <span>Финиш <strong>{{ entry.chip_time }}</strong></span>
+      {% if entry.is_dnf %}<span><strong>Сход</strong></span>
+      {% else %}<span>Финиш <strong>{{ entry.chip_time }}</strong></span>{% endif %}
       {% if can_remove_results %}
       <details class="draft-result-delete" name="draft-result-delete">
         <summary class="button">

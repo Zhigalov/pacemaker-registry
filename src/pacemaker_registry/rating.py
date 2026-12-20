@@ -159,7 +159,7 @@ def pacemaker_rating(results: list["ScoredResult"]) -> float | None:
         severities.append(shortfall / SERIOUS_MISS_THRESHOLD)
         quality = result.rating + (1 - SERIOUS_MISS_WEIGHT) * shortfall
 
-        error = abs(result.ideal_finish_deviation)
+        error = abs(result.ideal_finish_deviation or 0)
         precision_loss = error / (error + PRECISION_REFERENCE_SECONDS)
         distance = float(result.distance)
         pace = result.target_seconds / distance

@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
 {% from '_registry_suggest.html' import suggest_filter %}
 {% from '_city_suggest.html' import city_suggest %}
-{% block title %}Добавить вручную — Реестр пейсмейкеров{% endblock %}
+{% set title = 'Добавить сход' if manual_dnf else 'Добавить вручную' %}
+{% block title %}{{ title }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('filter-suggest.js') }}" defer></script>
 <script src="{{ asset_url('manual-result.js') }}" defer></script>
@@ -10,9 +11,10 @@
 {% block content %}
 <section class="form-card" aria-labelledby="manual-title">
   <a class="quiet-link" href="{{ '/events/' ~ event.id if event else '/add' }}">← {{ 'К соревнованию' if event else 'Добавление по ссылке' }}</a>
-  <h1 id="manual-title">Добавить вручную</h1>
+  <h1 id="manual-title">{{ title }}</h1>
+  {% if manual_dnf %}<p class="event-note">Укажите пейсмейкера, который стартовал и сошёл с дистанции.</p>{% endif %}
   {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
-  <form method="post" class="manual-result-form" data-manual-result data-max-checkpoints="{{ max_checkpoints }}">
+  <form method="post" action="{{ manual_action }}" class="manual-result-form" data-manual-result data-max-checkpoints="{{ max_checkpoints }}">
     <input type="hidden" name="intent" value="preview">
     <div class="manual-result-fields">
       {% call suggest_filter('event', 'Соревнование', 'Новое соревнование', 'Выбрать новое соревнование', 'Соревнования не найдены', values.event_id|int or none) %}
@@ -43,13 +45,14 @@
       <label>Время на флаге
         <input name="target_time" required maxlength="8" placeholder="00:50:00" value="{{ values.get('target_time', '') }}">
       </label>
-      <label>Время финиша
+      {% if not manual_dnf %}<label>Время финиша
         <input name="chip_time" required maxlength="8" placeholder="49:55" value="{{ values.get('chip_time', '') }}">
-      </label>
+      </label>{% endif %}
     </div>
-    <label>Источник времени
-      <textarea name="time_source" rows="2" required maxlength="1000" placeholder="Ссылка на протокол или пояснение">{{ values.get('time_source', '') }}</textarea>
+    <label>{{ 'Подтверждение схода' if manual_dnf else 'Источник времени' }}
+      <textarea name="time_source" rows="2" required maxlength="1000" placeholder="{{ 'Публичная ссылка или краткое пояснение' if manual_dnf else 'Ссылка на протокол или пояснение' }}">{{ values.get('time_source', '') }}</textarea>
     </label>
+    {% if not manual_dnf %}
     <label class="profile-checkbox">
       <input type="checkbox" name="time_confirmed" value="true"{% if values.get('time_confirmed') == 'true' %} checked{% endif %}>
       Подтверждено протоколом или организатором
@@ -70,6 +73,7 @@
       <template data-checkpoint-template>{{ checkpoint_row() }}</template>
       <button class="button" type="button" data-add-checkpoint>Добавить отсечку</button>
     </details>
+    {% endif %}
     <button class="button button--primary" type="submit">Проверить данные</button>
   </form>
 </section>

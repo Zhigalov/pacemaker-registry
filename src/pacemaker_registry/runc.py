@@ -8,7 +8,9 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 
-from pacemaker_registry.imports import Checkpoint, InvalidResultUrl, RaceResult, ResultImportError, guess_target_time
+from pacemaker_registry.imports import (
+    Checkpoint, InvalidResultUrl, RaceResult, ResultImportError, guess_target_time, protocol_dnf,
+)
 
 from pacemaker_registry.times import (
     elapsed_seconds, format_duration, format_elapsed_time, format_pace,
@@ -70,18 +72,23 @@ def parse_result_html(link: RuncResultLink, document: str) -> RaceResult:
     chip_time = indicators.get("Результат от личного старта")
     pace = indicators.get("Средний темп")
     distance_text = indicators.get("Дистанция (км)")
-    if not all((event_name, athlete_name, chip_time, pace, distance_text)):
+    is_dnf = protocol_dnf(indicators.get("Статус"), indicators.get("Статус участника"), chip_time)
+    if not all((event_name, athlete_name, distance_text)):
         raise ResultImportError("В ответе RUNC не хватает обязательных полей.")
+    if not is_dnf and not chip_time:
+        raise ResultImportError("В протоколе RUNC нет финишного времени и подтверждённого схода.")
+    if not is_dnf and not pace:
+        raise ResultImportError("В ответе RUNC нет среднего темпа.")
 
     try:
         distance = parse_distance(distance_text)
-        chip_seconds = elapsed_seconds(chip_time)
+        chip_seconds = None if is_dnf else elapsed_seconds(chip_time)
     except (ArithmeticError, ValueError) as error:
         raise ResultImportError("RUNC вернул некорректное время или дистанцию.") from error
     if distance <= 0:
         raise ResultImportError("RUNC вернул некорректную дистанцию.")
 
-    checkpoint_values = _parse_checkpoint_values(document)
+    checkpoint_values = [] if is_dnf else _parse_checkpoint_values(document)
     checkpoints: list[Checkpoint] = []
     previous_distance = Decimal("0")
     previous_time = 0
@@ -106,7 +113,7 @@ def parse_result_html(link: RuncResultLink, document: str) -> RaceResult:
         previous_distance = distance_value
         previous_time = checkpoint_seconds
 
-    if distance > previous_distance and chip_seconds > previous_time:
+    if chip_seconds is not None and distance > previous_distance and chip_seconds > previous_time:
         checkpoints.append(
             _make_checkpoint(
                 distance,
@@ -116,7 +123,7 @@ def parse_result_html(link: RuncResultLink, document: str) -> RaceResult:
             )
         )
 
-    normalized_chip_time = format_duration(chip_seconds)
+    normalized_chip_time = format_duration(chip_seconds) if chip_seconds is not None else None
     source_participant_id = str(
         uuid5(NAMESPACE_URL, f"runc:{link.event_code}:{link.result_id}")
     )
@@ -129,12 +136,13 @@ def parse_result_html(link: RuncResultLink, document: str) -> RaceResult:
         event_name=event_name,
         distance_km=format_distance(distance),
         chip_time=normalized_chip_time,
-        target_time=guess_target_time(normalized_chip_time),
-        pace=f"{_pace_value(pace)} /км",
+        target_time='' if is_dnf else guess_target_time(normalized_chip_time),
+        pace='' if is_dnf else f"{_pace_value(pace)} /км",
         checkpoints=tuple(checkpoints),
         source_url=link.source_url,
         held_on=_event_date(date_text.strip()),
         city=city if city and not city[0].isdigit() else None,
+        is_dnf=is_dnf,
     )
 
 

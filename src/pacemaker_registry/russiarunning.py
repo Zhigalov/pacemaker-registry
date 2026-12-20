@@ -13,11 +13,12 @@ import httpx
 from pacemaker_registry.times import format_distance
 from pacemaker_registry.names import name_key
 from pacemaker_registry.imports import (
-    InvalidResultUrl, ResultImportError, Checkpoint, RaceResult, guess_target_time,
+    InvalidResultUrl, ResultImportError, Checkpoint, RaceResult, guess_target_time, protocol_dnf,
 )
 
 
 RUSSIA_RUNNING_ORIGIN = "https://results.russiarunning.com"
+RESULT_STATUSES = {1: "DNF", 3: "DNS"}
 SLUG_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 ORGANIZER_NAME = re.compile(
     r"<h4>\s*Информация об организаторе\s*</h4>\s*"
@@ -100,6 +101,12 @@ def parse_result_payloads(
     if not results:
         raise ResultImportError("RussiaRunning не вернул результат участника.")
     participant = results[0]
+    chip_time = participant.get("individualResult")
+    pace = participant.get("pace")
+    status = participant.get("status")
+    if type(status) is int:
+        status = RESULT_STATUSES.get(status)
+    is_dnf = protocol_dnf(status, participant.get("statusName"), participant.get("resultStatus"), chip_time)
 
     stage_results = {
         item.get("raceStageId"): item
@@ -124,7 +131,7 @@ def parse_result_payloads(
             "individualResult"
         )
         checkpoint_pace = stage_result.get("pace")
-        if not checkpoint_time or not checkpoint_pace:
+        if is_dnf or not checkpoint_time or not checkpoint_pace:
             continue
 
         checkpoint_distance = Decimal(str(distance))
@@ -147,11 +154,13 @@ def parse_result_payloads(
         "athlete_name": participant.get("fullName"),
         "source_event_id": event.get("id"),
         "event_name": event.get("title"),
-        "chip_time": participant.get("individualResult"),
-        "pace": participant.get("pace"),
     }
     if not all(required_fields.values()):
         raise ResultImportError("В ответе RussiaRunning не хватает обязательных полей.")
+    if not is_dnf and not chip_time:
+        raise ResultImportError("В протоколе RussiaRunning нет финишного времени и подтверждённого схода.")
+    if not is_dnf and not pace:
+        raise ResultImportError("В ответе RussiaRunning нет среднего темпа.")
 
     place = event.get("place")
     city = place.rsplit(",", 1)[-1].strip() if isinstance(place, str) else ""
@@ -161,14 +170,15 @@ def parse_result_payloads(
         source_participant_id=link.participant_id,
         event_name=required_fields["event_name"],
         distance_km=format_distance(distance),
-        chip_time=required_fields["chip_time"],
-        target_time=guess_target_time(required_fields["chip_time"]),
-        pace=required_fields["pace"],
+        chip_time=None if is_dnf else chip_time,
+        target_time='' if is_dnf else guess_target_time(chip_time),
+        pace='' if is_dnf else pace,
         checkpoints=tuple(checkpoints),
         source_url=link.source_url,
         held_on=_event_date(event.get("beginDate")),
         city=city or None,
         organizer=organizer,
+        is_dnf=is_dnf,
     )
 
 

@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from pacemaker_registry.runc import parse_result_html, parse_result_url
-from pacemaker_registry.imports import Checkpoint, InvalidResultUrl
+from pacemaker_registry.imports import Checkpoint, InvalidResultUrl, ResultImportError
 
 
 RESULT_URL = (
@@ -40,6 +40,16 @@ RESULT_HTML = """
   </div>
 </div>
 """
+
+
+def test_recognizes_only_explicit_non_finish_status():
+    link = parse_result_url(RESULT_URL)
+    result = parse_result_html(link, RESULT_HTML.replace('0:39:00', 'Сошёл с дистанции'))
+    assert result.is_dnf and result.chip_time is None and not result.checkpoints
+    with pytest.raises(ResultImportError, match='невыход на старт'):
+        parse_result_html(link, RESULT_HTML.replace('0:39:00', 'DNS'))
+    with pytest.raises(ResultImportError):
+        parse_result_html(link, RESULT_HTML.replace('0:39:00', '—'))
 
 
 def test_parse_result_url() -> None:

@@ -559,7 +559,7 @@ def _result_response(request, details, filters, *,
                      target_time=None, ideal_finish_time=None, error=None, saved=False, status_code=200):
     source_url, source_event_url = _result_source_links(details.source_url)
     stored_ideal = details.result.ideal_finish_time
-    displayed_ideal = format_target_time(stored_ideal) if stored_ideal else ""
+    displayed_ideal = format_target_time(stored_ideal) if stored_ideal and not details.result.is_dnf else ""
     return templates.TemplateResponse(
         request=request, name="result.html",
         context={
@@ -691,12 +691,14 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
                 raise ValueError("Соревнование на модерации. Добавление результатов пока недоступно.")
             if event and event.status == EventStatus.HIDDEN:
                 raise ValueError("Восстановите соревнование перед добавлением результатов.")
-            if event and event.target_time_type:
+            if event and event.target_time_type and not result.is_dnf:
                 result = replace(result, target_time=guess_target_time(result.chip_time, event.target_time_type))
-            if event and _is_admin(request):
+            if event and auth.request_account(request):
                 manual_match = await run_in_threadpool(get_manual_import_match, event, result)
-                if manual_match:
+                if manual_match and (manual_match[1] is None or _is_admin(request)):
                     result = replace(result, target_time=manual_match[2])
+                else:
+                    manual_match = None
         except (InvalidResultUrl, ValueError) as exception:
             error, status_code = str(exception), 422
         except ResultImportError as exception:
