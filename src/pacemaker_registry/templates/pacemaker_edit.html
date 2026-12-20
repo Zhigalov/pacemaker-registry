@@ -93,11 +93,10 @@
     </div></template>
   </section>
   <section class="profile-form-section" aria-labelledby="support-heading">
-    <h2 id="support-heading">Поддержка</h2>
-    <label>Ссылка для донатов
-      <input type="url" name="donation_url" maxlength="500" value="{{ values.donation_url }}" placeholder="https://pay.cloudtips.ru/p/…" aria-describedby="donation-hint" autocapitalize="none" spellcheck="false">
-      <small id="donation-hint" class="contact-field-hint"><a href="https://cloudtips.ru/faq" target="_blank" rel="noopener noreferrer">Как скопировать платёжную ссылку CloudTips</a>. Чтобы убрать кнопку «Оставить чаевые», очистите поле.</small>
-    </label>
+    <h2 id="support-heading">Чаевые</h2>
+    <label for="cloudtips">Платёжная ссылка CloudTips</label>
+    <input id="cloudtips" type="url" name="donation_url" maxlength="500" value="{{ values.donation_url }}" placeholder="https://pay.cloudtips.ru/p/…" aria-describedby="donation-hint" autocapitalize="none" spellcheck="false">
+    <small id="donation-hint" class="contact-field-hint"><a href="/about#tips" target="_blank" rel="noopener noreferrer">Как получить ссылку CloudTips<span class="visually-hidden"> (откроется в новой вкладке)</span></a>. Чтобы убрать кнопку «Оставить чаевые», очистите поле.</small>
   </section>
   {% if can_edit_achievements %}
   <section class="profile-form-section" aria-labelledby="achievements-heading">

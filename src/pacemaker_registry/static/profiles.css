@@ -66,9 +66,25 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
 .profile-name-row, .profile-identity-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; min-width: 0; }
 .profile-identity-meta { font-size: .85rem; overflow-wrap: anywhere; }
 .profile-identity .pacemaker-rank { margin: 0; padding: .25rem .55rem; border-radius: .5rem; background: var(--accent-soft); }
-.profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
-.profile-actions .button { min-height: 2.65rem; padding: .55rem .85rem; font-size: .85rem; }
-.profile-actions .profile-support:not(:hover) { box-shadow: none; }
+.profile-actions { display: grid; justify-items: end; gap: var(--control-gap); min-width: 0; }
+.profile-identity-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; min-width: 0; }
+.profile-identity-links .quiet-link { font-size: .8rem; }
+.profile-tips {
+  display: grid;
+  justify-items: start;
+  gap: .4rem;
+  max-width: 18rem;
+  padding: .85rem 1rem;
+  border-radius: .75rem;
+  background: var(--warning-soft);
+}
+.profile-tips h2, .profile-tips p { margin: 0; }
+.profile-tips h2 { font-size: 1rem; }
+.profile-tips p { color: var(--ink-soft); font-size: .875rem; line-height: 1.4; }
+.profile-tips small { color: var(--muted); font-size: .75rem; }
+.profile-tips .button { gap: .45rem; margin-top: .2rem; font-size: .9rem; }
+.profile-tips .button svg { width: 1.1rem; height: 1.1rem; flex: none; }
+#cloudtips { scroll-margin-block-start: 4.5rem; }
 #donation-hint a { color: var(--accent); }
 .profile-location { color: var(--muted); }
 .profile-preferred-distances { margin: 0; color: var(--muted); font-size: .85rem; }
@@ -181,8 +197,8 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
 @media (max-width: 48rem) {
   .profile-intro { grid-template-columns: 4.25rem minmax(0, 1fr); padding: 1rem; gap: .85rem; }
   .profile-intro .profile-avatar { width: 4.25rem; height: 4.25rem; align-self: start; }
-  .profile-actions { grid-column: 1 / -1; justify-content: flex-start; padding-top: .75rem; border-top: 1px solid var(--line); }
-  .profile-actions .button { padding-inline: .55rem; }
+  .profile-actions { grid-column: 1 / -1; justify-items: start; }
+  .profile-tips { width: 100%; max-width: none; }
   .profile-identity .pacemaker-rank { font-size: .8rem; }
 }
 @media (max-width: 42rem) {

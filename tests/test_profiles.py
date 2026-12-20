@@ -6,7 +6,7 @@ import httpx
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
-from pacemaker_registry import avatars, db
+from pacemaker_registry import auth, avatars, db
 from pacemaker_registry.main import app, asset_url
 from pacemaker_registry.models import PacemakerProfile, RegistryCard, Registry, RegistryPacemaker
 from pacemaker_registry.profile_routes import _save
@@ -395,11 +395,38 @@ async def test_donation_link_profile_lifecycle(monkeypatch):
         assert f'name="donation_url" maxlength="500" value="{url}"' in (await client.get(edit)).text
         public_page = (await client.get(public)).text
         assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in public_page
-        assert '>Оставить чаевые <span aria-hidden="true">↗</span>' in public_page
+        assert 'Оставить чаевые <span aria-hidden="true">↗</span>' in public_page
+        assert 'Поддержите пейсмейкера' in public_page
+        assert 'Подключить чаевые' not in public_page
         assert (await client.post(edit, data={'profile_version': '1'})).status_code == 303
         assert current.donation_url == url
         assert (await client.post(edit, data={'profile_version': '2', 'donation_url': ''})).status_code == 303
         assert 'profile-support' not in (await client.get(public)).text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    'account, can_connect',
+    [
+        (None, False),
+        (auth.SignedInAccount(1, 'other-pacer', None, pacemaker_id=8), False),
+        (auth.SignedInAccount(1, 'admin', None, is_admin=True), False),
+        (auth.SignedInAccount(1, 'owner', None, pacemaker_id=7), True),
+    ],
+)
+async def test_connect_tips_is_only_offered_to_profile_owner(monkeypatch, account, can_connect):
+    monkeypatch.setattr(auth, 'request_account', lambda request: account)
+    monkeypatch.setattr(db, 'get_pacemaker_profile', lambda *args, **kwargs: profile(is_linked=True))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        page = await client.get('/pacemakers/7')
+        assert page.status_code == 200
+        assert ('Подключить чаевые' in page.text) is can_connect
+        if can_connect:
+            assert 'href="/pacemakers/7/edit#cloudtips"' in page.text
+            edit = await client.get('/pacemakers/7/edit')
+            assert 'id="cloudtips" type="url" name="donation_url"' in edit.text
+            assert 'href="/about#tips"' in edit.text
 
 
 @pytest.mark.anyio

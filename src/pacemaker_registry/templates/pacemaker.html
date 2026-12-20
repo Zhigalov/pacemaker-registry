@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from '_result_card.html' import result_card %}
 {% from '_achievement.html' import achievement_list %}
+{% from '_icons.html' import icon %}
 {% block title %}{{ profile.full_name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('profiles.css') }}">
@@ -35,15 +36,31 @@
     {% if profile.preferred_distances %}
     <p class="profile-preferred-distances">Предпочитаемые дистанции · <strong>{{ profile.preferred_distances|join(' км, ')|replace('.', ',') }} км</strong></p>
     {% endif %}
-    {% if profile.login %}<a class="profile-public-link" href="{{ profile.public_path }}">pacersreg.ru{{ profile.public_path }}</a>{% endif %}
+    {% if profile.login or can_edit_profile %}
+    <div class="profile-identity-links">
+      {% if profile.login %}<a class="profile-public-link" href="{{ profile.public_path }}">pacersreg.ru{{ profile.public_path }}</a>{% endif %}
+      {% if can_edit_profile %}<a class="quiet-link" href="/pacemakers/{{ profile.id }}/edit">Редактировать профиль</a>{% endif %}
+    </div>
+    {% endif %}
   </div>
   {% set can_link_profile = yandex_login_enabled and not profile.is_linked and (not signed_in_account or signed_in_account.pacemaker_id is none) %}
-  {% if profile.donation_url or can_edit_profile or can_link_profile %}
+  {% set owns_profile = signed_in_account and signed_in_account.pacemaker_id == profile.id %}
+  {% if profile.donation_url or owns_profile or can_link_profile %}
   <div class="profile-actions">
-    {% if profile.donation_url %}
-    <a class="button button--primary profile-support" href="{{ profile.donation_url }}" target="_blank" rel="noopener noreferrer" aria-label="Оставить чаевые через CloudTips (откроется в новой вкладке)">Оставить чаевые <span aria-hidden="true">↗</span></a>
+    {% if profile.donation_url or owns_profile %}
+    <section class="profile-tips" aria-labelledby="profile-tips-title">
+      {% if profile.donation_url %}
+      <h2 id="profile-tips-title">Поддержите пейсмейкера</h2>
+      <p>Поблагодарите за помощь на дистанции.</p>
+      <a class="button button--primary profile-support" href="{{ profile.donation_url }}" target="_blank" rel="noopener noreferrer" aria-label="Оставить чаевые через CloudTips (откроется в новой вкладке)">{{ icon('heart') }} Оставить чаевые <span aria-hidden="true">↗</span></a>
+      <small>Через CloudTips</small>
+      {% else %}
+      <h2 id="profile-tips-title">Чаевые для пейсмейкера</h2>
+      <p>Бегуны смогут поблагодарить вас после старта.</p>
+      <a class="button button--primary" href="/pacemakers/{{ profile.id }}/edit#cloudtips">{{ icon('heart') }} Подключить чаевые</a>
+      {% endif %}
+    </section>
     {% endif %}
-    {% if can_edit_profile %}<a class="button profile-secondary-action" href="/pacemakers/{{ profile.id }}/edit">Редактировать</a>{% endif %}
     {% if can_link_profile %}<a class="button profile-secondary-action" href="/account/profile?candidate_id={{ profile.id }}">Это я</a>{% endif %}
   </div>
   {% endif %}
