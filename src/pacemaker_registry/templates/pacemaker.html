@@ -29,7 +29,11 @@
       {% elif profile.rank is not none %}
         <span class="pacemaker-rank">Место в общем рейтинге <strong>{{ profile.rank }}</strong></span>
       {% endif %}
-      {% if profile.city %}<span class="profile-location"><span aria-hidden="true">⌖</span> {{ profile.city }}</span>{% endif %}
+      {% if profile.city_id %}
+        <a href="/?city_id={{ profile.city_id }}"><span aria-hidden="true">⌖</span> {{ profile.city }}</a>
+      {% elif profile.city %}
+        <span class="profile-location"><span aria-hidden="true">⌖</span> {{ profile.city }}</span>
+      {% endif %}
       {% if profile.club %}<span class="profile-location"><span aria-hidden="true">◈</span> {{ profile.club }}</span>{% endif %}
     </div>
     {% endif %}

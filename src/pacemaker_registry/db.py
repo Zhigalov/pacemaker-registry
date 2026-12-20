@@ -250,7 +250,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         rows = _read_rows(connection,
             f"""SELECT p.id, {PACEMAKER_NAMES}, p.motto AS about, p.avatar_key, p.contacts,
-                      p.achievements, p.profile_version AS version, p.login, c.name AS city,
+                      p.achievements, p.profile_version AS version, p.login, c.id AS city_id, c.name AS city,
                       bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances,
                       p.account_id IS NOT NULL AS is_linked, p.registry_hidden,
                       EXTRACT(YEAR FROM CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::int AS competition_year

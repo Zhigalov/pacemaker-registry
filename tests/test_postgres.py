@@ -2516,8 +2516,18 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     empty_city = next(i for i, name in unfiltered.cities if name == 'Казань')
     assert db.load_registry(city_id=empty_city).pacemakers == ()
 
-    monkeypatch.setattr(main, 'load_registry', partial(db.load_registry, page_size=1))
     client = TestClient(main.app)
+    pacer = next(p for p in unfiltered.pacemakers if p.full_name == 'Иванов Андрей')
+    profile_page = client.get(f'/pacemakers/{pacer.id}')
+    assert profile_page.status_code == 200
+    city_url = re.search(r'<a href="([^"]+)"><span aria-hidden="true">⌖</span> Орёл</a>', profile_page.text).group(1)
+    assert city_url == f'/?city_id={city_id}'
+    city_page = client.get(city_url)
+    assert city_page.status_code == 200
+    assert f'<option value="{city_id}" selected>Орёл</option>' in city_page.text
+    assert 'Иванов Борис' in city_page.text and 'Иванов Виктор' not in city_page.text
+
+    monkeypatch.setattr(main, 'load_registry', partial(db.load_registry, page_size=1))
     response = client.get('/', params={'city_id': city_id, 'q': 'Иванов', 'event_id': local_event.id,
                                        'formula': 'median', 'distance_km': '10', 'min_events': 2})
     assert response.status_code == 200

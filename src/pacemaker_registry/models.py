@@ -157,6 +157,7 @@ class PacemakerProfile:
     is_linked: bool = False
     statistics: 'PerformanceStatistics | None' = None
     registry_hidden: bool = False
+    city_id: int | None = None
 
     @property
     def public_path(self) -> str:
