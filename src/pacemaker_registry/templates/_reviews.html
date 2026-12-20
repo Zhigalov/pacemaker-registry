@@ -1,6 +1,14 @@
 {% from '_icons.html' import icon %}
 <section id="reviews" class="profile-panel profile-reviews" aria-labelledby="reviews-title">
-  <h2 id="reviews-title">Оценки и отзывы бегунов</h2>
+  <header class="reviews-header">
+    <h2 id="reviews-title">Оценки и отзывы бегунов</h2>
+    {% if reviews_available %}
+      <p class="review-summary">
+        {% if reviews %}<strong>{{ '%.1f'|format(review_average)|replace('.', ',') }} из 5</strong> · Оценок: {{ reviews|length }}
+        {% else %}Оценок пока нет.{% endif %}
+      </p>
+    {% endif %}
+  </header>
   {% if review_saved %}<p class="success-message" role="status">Оценка сохранена.</p>{% endif %}
   {% if comment_edited %}<p class="success-message" role="status">Комментарий обновлён.</p>{% endif %}
   {% if comment_removed %}<p class="success-message" role="status">Комментарий удалён. Оценка сохранена.</p>{% endif %}
@@ -8,7 +16,6 @@
     <p class="event-note">Отзывы временно недоступны. Попробуйте позже.</p>
   {% else %}
     {% if reviews %}
-      <p class="review-summary"><strong>{{ '%.1f'|format(review_average)|replace('.', ',') }} из 5</strong> · Оценок: {{ reviews|length }}</p>
       <ul class="review-list">
       {% for review in reviews %}
         <li{% if review.anchor %} id="{{ review.anchor }}"{% endif %}>
@@ -55,10 +62,9 @@
         </li>
       {% endfor %}
       </ul>
-    {% else %}
-      <p class="event-note">Оценок пока нет.</p>
     {% endif %}
-      <form class="review-form" data-review-form method="post" action="/pacemakers/{{ profile.id }}/reviews">
+    <form class="review-form review-form--new" data-review-form method="post" action="/pacemakers/{{ profile.id }}/reviews">
+      <div class="review-field">
         <label for="review-event">Соревнование</label>
         <span class="registry-filter-select">
           <select id="review-event" name="event_id" required>
@@ -66,25 +72,32 @@
             {% for id, name in review_events.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
           </select>
         </span>
-        <fieldset class="review-scores">
-          <legend>Ваша оценка</legend>
-          {% for value in range(1, 6) %}
-          <label>
-            <input type="radio" name="score" value="{{ value }}" aria-label="{{ value }} из 5" required>
-            <svg class="review-star" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2.8l2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9z"/>
-            </svg>
-          </label>
-          {% endfor %}
-        </fieldset>
-        {% if signed_in_account %}
+      </div>
+      <fieldset class="review-scores">
+        <legend>Ваша оценка</legend>
+        {% for value in range(1, 6) %}
+        <label>
+          <input type="radio" name="score" value="{{ value }}" aria-label="{{ value }} из 5" required>
+          <svg class="review-star" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2.8l2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9z"/>
+          </svg>
+        </label>
+        {% endfor %}
+      </fieldset>
+      {% if signed_in_account %}
+        <div class="review-field review-message">
           <label for="review-comment">Комментарий по желанию</label>
-          <textarea id="review-comment" name="comment" maxlength="1000" rows="3" aria-describedby="review-author-note"></textarea>
+          <textarea id="review-comment" name="comment" maxlength="1000" rows="2" aria-describedby="review-author-note"></textarea>
+        </div>
+      {% endif %}
+      <div class="review-form-footer">
+        {% if signed_in_account %}
           <p class="event-note" id="review-author-note">Имя и аватар из Яндекса будут видны рядом с комментарием.</p>
         {% elif yandex_login_enabled %}
           <p class="event-note"><a href="/auth/yandex?review_for={{ profile.id }}">Войдите через Яндекс</a>, чтобы оставить комментарий.</p>
         {% endif %}
         <button type="submit" class="button button--primary">Сохранить оценку</button>
-      </form>
+      </div>
+    </form>
   {% endif %}
 </section>
