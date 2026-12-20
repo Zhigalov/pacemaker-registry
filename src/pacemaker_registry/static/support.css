@@ -1,7 +1,15 @@
-.support-shell .event-heading { margin-block: 1.5rem .85rem; }
+.support-shell { margin-block-start: 1.15rem; }
+.support-shell .event-heading { margin: 0; }
 .support-shell .event-heading h1 { margin-block: .35rem; }
-.support-shell .event-editor { margin-bottom: .8rem; }
-.support-form { display: grid; align-items: start; gap: .65rem; }
+.support-shell .event-heading p { margin-block: .35rem; }
+.support-form { display: grid; align-items: start; gap: var(--control-gap); }
+.support-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--control-gap) 1rem;
+}
 .support-form label { font-size: .9rem; font-weight: 650; }
 .support-form textarea, .support-form input[type="text"], .support-form select {
   width: 100%;
@@ -36,7 +44,7 @@
 @media (max-width: 36rem) {
   .name-rule-form { grid-template-columns: 1fr; }
 }
-.support-tabs { display: inline-flex; gap: .25rem; margin-bottom: .85rem; padding: .25rem; border: 1px solid var(--line); border-radius: .7rem; background: #fff; }
+.support-tabs { display: inline-flex; gap: .25rem; justify-self: start; padding: .25rem; border: 1px solid var(--line); border-radius: .7rem; background: #fff; }
 .support-shell .support-tabs a { padding: .5rem .75rem; border-radius: .45rem; color: var(--muted); font-size: .9rem; font-weight: 650; text-decoration: none; }
 .support-shell .support-tabs a:hover { background: var(--surface-subtle); color: var(--accent); }
 .support-shell .support-tabs a[aria-current] { background: var(--accent-soft); color: var(--accent-strong); }
@@ -73,6 +81,7 @@
   .support-entries a > .support-date { grid-column: 1 / -1; }
 }
 .moderation-proof > .event-note { margin: 0; }
-.moderation-decision { display: grid; gap: .8rem; justify-items: start; }
-.moderation-decision details { width: 100%; }
+.moderation-decision { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap) 1rem; }
+.moderation-decision details { margin: 0; }
+.moderation-decision details[open] { flex-basis: 100%; }
 .moderation-decision .support-form { margin-top: .65rem; }

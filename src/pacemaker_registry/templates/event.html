@@ -31,6 +31,7 @@
 <header class="event-heading competition-heading">
   <a class="quiet-link result-back" href="{{ '/events?status=outdated' if event.is_outdated else '/events?status=' ~ event.status.value if event.status in ('draft', 'pending_review') else '/events' }}"><span aria-hidden="true">←</span> Соревнования</a>
   <div class="event-title-row"><h1>{{ event.name }}</h1><span class="event-status event-status--{{ event.status.value }}">{{ event.status_label }}</span></div>
+  <div class="competition-context">
   {% if event.event_date or event.city or event.organizer_name or event.is_public %}
   <p class="event-note event-meta">
     {% include '_event_metadata.html' %}
@@ -39,7 +40,7 @@
     {% endif %}
   </p>
   {% endif %}
-  {% if siblings or event.is_public %}
+  {% if siblings or (event.is_public and can_edit_event) %}
   <nav class="competition-navigation" aria-label="Навигация по соревнованию">
     {% if siblings %}
     <div class="competition-distances">
@@ -47,21 +48,22 @@
       {% for id, distance in siblings %}<a class="quiet-link" href="/events/{{ id }}">{{ distance | format_distance }} км</a>{% endfor %}
     </div>
     {% endif %}
-    {% if event.is_public %}
-    <div class="competition-links">
-      {% if can_edit_event %}<a class="quiet-link" href="#event-settings">Настройки</a>{% endif %}
-      <a class="quiet-link competition-results" href="#team">Результаты <span aria-hidden="true">→</span></a>
-    </div>
-    {% endif %}
+    {% if event.is_public and can_edit_event %}<a class="quiet-link" href="#event-settings">Настройки <span aria-hidden="true">↓</span></a>{% endif %}
   </nav>
   {% endif %}
+  </div>
 </header>
+<div class="section-stack">
 {% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
 {% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if notice == 'reports_saved' %}<p class="event-success" role="status">Видимость комментариев изменена.</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
+{% if event.is_public or event.status == 'hidden' %}
+  {% if event.is_outdated %}<p class="event-note">Соревнование старше года. Результаты доступны в истории выступлений.</p>{% endif %}
+  {% include '_draft_team.html' %}
+{% endif %}
 {% if event.is_public and can_edit_event %}
 <section class="event-editor event-management" id="event-settings" aria-label="Настройки соревнования">
   {% if can_change_organizer %}
@@ -105,10 +107,6 @@
   {% endfor %}
 </ol>
 {% endif %}
-{% if event.is_public or event.status == 'hidden' %}
-  {% if event.is_outdated %}<p class="event-note">Соревнование старше года. Результаты доступны в истории выступлений.</p>{% endif %}
-  {% include '_draft_team.html' %}
-{% endif %}
 {% if event.status in ('draft', 'pending_review') and not draft_settings %}
 {% if not event.is_draft %}
 <section class="event-editor event-editor-heading moderation-progress">
@@ -130,7 +128,7 @@
 {% include '_draft_team.html' %}
 {% else %}
 {% if draft_settings %}
-<form class="event-draft-settings" action="/events/{{ event.id }}/draft" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
+<form class="event-draft-settings section-stack" action="/events/{{ event.id }}/draft" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
   <script type="application/json" data-draft-defaults>{{ draft_defaults | tojson }}</script>
   {% set metadata = draft_metadata or {} %}
   <section class="event-editor draft-metadata" aria-labelledby="draft-metadata-title">
@@ -241,4 +239,5 @@
   </form>
 </details>
 {% endif %}
+</div>
 {% endblock %}

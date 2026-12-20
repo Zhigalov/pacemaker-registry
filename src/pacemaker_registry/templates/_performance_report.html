@@ -1,7 +1,38 @@
+{% from '_icons.html' import icon %}
+{% macro comment_form(existing, classes='') %}
+<form{% if classes %} class="{{ classes }}"{% endif %} method="post" action="{{ report_url }}">
+  {% if report_error %}<p class="error-message" role="alert">{{ report_error }}</p>{% endif %}
+  <label for="report-text">Текст комментария</label>
+  <textarea id="report-text" name="report" required rows="4" maxlength="{{ report_max_length }}">{{ report_input or '' }}</textarea>
+  <button class="button button--primary" type="submit" name="action" value="save">{{ 'Сохранить' if existing else 'Опубликовать' }}</button>
+</form>
+{% endmacro %}
 {% if details.report_text or can_write_report %}
 <section class="event-editor performance-report" id="performance-report" aria-label="Комментарий к выступлению">
   {% if details.report_text %}
-  <h2>Комментарий к выступлению</h2>
+  {% set can_delete_report = can_write_report or (signed_in_account and signed_in_account.is_admin) %}
+  <header class="performance-report-heading">
+    <h2>Комментарий к выступлению</h2>
+    {% if can_write_report or can_delete_report %}
+    <div class="icon-actions">
+      {% if can_write_report %}
+      <details name="comment-action"{% if report_error %} open{% endif %}>
+        <summary class="icon-action" aria-label="Редактировать комментарий" title="Редактировать комментарий">{{ icon('manual') }}</summary>
+        {{ comment_form(true, 'action-popover action-popover--editor') }}
+      </details>
+      {% endif %}
+      {% if can_delete_report %}
+      <details name="comment-action">
+        <summary class="icon-action icon-action--delete" aria-label="Удалить комментарий" title="Удалить комментарий">{{ icon('trash') }}</summary>
+        <form class="action-popover" method="post" action="{{ report_url }}">
+          <p>Удалить этот комментарий?</p>
+          <button class="button draft-save" type="submit" name="action" value="delete">Удалить</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+    {% endif %}
+  </header>
   <p class="event-meta event-note">
     <span>{{ details.athlete_name }}</span>
     {% if event.held_on %}
@@ -11,24 +42,10 @@
   </p>
   <p class="performance-report-body">{{ details.report_text }}</p>
   {% endif %}
-  {% if report_error %}<p class="error-message" role="alert">{{ report_error }}</p>{% endif %}
-  {% if can_write_report %}
+  {% if can_write_report and not details.report_text %}
   <details class="flag-editor"{% if report_error %} open{% endif %}>
-    <summary>{{ 'Редактировать комментарий' if details.report_text else 'Добавить комментарий' }}</summary>
-    <form method="post" action="{{ report_url }}">
-      <label for="report-text">Текст комментария</label>
-      <textarea id="report-text" name="report" required rows="4" maxlength="{{ report_max_length }}">{{ report_input or '' }}</textarea>
-      <button class="button button--primary" type="submit" name="action" value="save">{{ 'Сохранить' if details.report_text else 'Опубликовать' }}</button>
-    </form>
-  </details>
-  {% endif %}
-  {% if details.report_text and (can_write_report or (signed_in_account and signed_in_account.is_admin)) %}
-  <details class="flag-editor">
-    <summary>Удалить комментарий</summary>
-    <form method="post" action="{{ report_url }}">
-      <p class="event-note">Удалить этот комментарий?</p>
-      <button class="button" type="submit" name="action" value="delete">Удалить</button>
-    </form>
+    <summary>Добавить комментарий</summary>
+    {{ comment_form(false) }}
   </details>
   {% endif %}
 </section>

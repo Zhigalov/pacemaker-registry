@@ -19,7 +19,7 @@
             <span aria-hidden="true">×</span><span class="visually-hidden">Отменить удаление</span>
           </span>
         </summary>
-        <form method="post" action="/events/{{ event.id }}/draft/results/{{ entry.id }}/delete">
+        <form class="action-popover" method="post" action="/events/{{ event.id }}/draft/results/{{ entry.id }}/delete">
           <p>Удалить результат <strong>{{ entry.last_name }} {{ entry.first_name }}</strong> из черновика?</p>
           <button class="button" type="submit" name="confirm" value="yes">Удалить</button>
         </form>

@@ -1,7 +1,7 @@
 {% extends "_admin_support_layout.html" %}
 {% block title %}Входящие — Реестр пейсмейкеров{% endblock %}
 {% block content %}
-<section class="support-shell" aria-labelledby="support-inbox-title">
+<section class="support-shell section-stack" aria-labelledby="support-inbox-title">
   <header class="event-heading"><h1 id="support-inbox-title">Входящие</h1></header>
   <nav class="support-tabs" aria-label="Статус входящих">
     <a href="/admin/support?status=open"{% if status == 'open' %} aria-current="page"{% endif %}>Открытые</a>

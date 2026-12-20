@@ -6,7 +6,7 @@
 <script src="{{ asset_url('support.js') }}" defer></script>
 {% endblock %}
 {% block content %}
-<section class="support-shell" aria-labelledby="support-title">
+<section class="support-shell section-stack" aria-labelledby="support-title">
   <header class="event-heading"><h1 id="support-title">Поддержка</h1></header>
   {% if receipt %}
   <div class="event-editor support-receipt">
@@ -29,9 +29,11 @@
         <input id="support-contact-value" name="contact" type="text" value="{{ contact }}" maxlength="254" required autocapitalize="none" spellcheck="false" placeholder="@username или name@example.com">
       </label>
     </div>
-    {% include '_image_upload.html' %}
+    <div class="support-form-footer">
+      {% include '_image_upload.html' %}
+      <button class="button button--primary" type="submit">Отправить обращение</button>
+    </div>
     <p class="error-message" data-support-error role="alert" hidden></p>
-    <button class="button button--primary" type="submit">Отправить обращение</button>
   </form>
   {% endif %}
 </section>

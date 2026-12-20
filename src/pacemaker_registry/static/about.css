@@ -1,11 +1,12 @@
 .about-page {
-  margin-top: clamp(1.5rem, 5vw, 3rem);
+  margin-top: clamp(1.15rem, 3vw, 2rem);
   line-height: 1.6;
 }
 .about-page h1 { margin: 0; font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.04em; }
 .about-page a { color: var(--accent); text-underline-offset: .18em; }
 .about-lead { font-size: clamp(1.05rem, 3vw, 1.2rem); font-weight: 570; }
 .about-section { position: relative; }
+.about-section > .rating-methodology { margin: 0; }
 .about-section > .rating-methodology > summary { gap: calc(var(--button-min-height) + .9rem); font-size: 1rem; }
 .about-section-share { position: absolute; z-index: 1; inset: .4rem 2.5rem auto auto; }
 .about-section-link { width: var(--button-min-height); padding: 0; }

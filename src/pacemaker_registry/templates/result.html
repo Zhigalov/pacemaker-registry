@@ -36,6 +36,7 @@
   </nav>
   {% if result.is_manual %}<p class="event-note">{{ 'Подтверждение схода' if result.is_dnf else 'Источник времени' }} · {{ result.time_source }}</p>{% endif %}
 </header>
+<div class="section-stack">
 <section class="event-editor" aria-label="Показатели выступления">
   {% if saved %}<p class="success-message success-message--compact" role="status">Настройки финиша сохранены.</p>{% endif %}
   {% set can_manage_visibility = signed_in_account and signed_in_account.is_admin and event.status in ('available', 'hidden') %}
@@ -141,4 +142,5 @@
 {% endif %}
 {% endif %}
 <a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>
+</div>
 {% endblock %}

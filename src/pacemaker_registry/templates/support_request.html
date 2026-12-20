@@ -1,7 +1,7 @@
 {% extends "_admin_support_layout.html" %}
 {% block title %}Обращение №{{ entry.id }} — Реестр пейсмейкеров{% endblock %}
 {% block content %}
-<section class="support-shell" aria-labelledby="request-title">
+<section class="support-shell section-stack" aria-labelledby="request-title">
   <header class="event-heading">
     <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.closed_at else 'open' }}">← К обращениям</a>
     <div class="event-title-row">
