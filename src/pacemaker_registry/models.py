@@ -62,6 +62,7 @@ class RegistryCard:
     is_manual: bool = field(default=False, kw_only=True)
     time_confirmed: bool = field(default=True, kw_only=True)
     is_dnf: bool = field(default=False, kw_only=True)
+    report_preview: str | None = field(default=None, kw_only=True)
 
     @property
     def visibility_status(self) -> EventStatus:
@@ -192,6 +193,7 @@ class RegistryEvent:
     hidden_reason: str | None = None
     organizer_id: int | None = None
     organizer_name: str | None = None
+    reports_enabled: bool = True
 
     @property
     def event_date(self) -> date | None:
@@ -244,3 +246,4 @@ class ResultDetails:
     result: RegistryResult
     pacemaker_id: int
     pacemaker_registry_hidden: bool = False
+    report_text: str | None = None

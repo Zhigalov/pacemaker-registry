@@ -128,6 +128,91 @@ def test_hidden_pacemaker_profile_stays_in_event_team(database, monkeypatch):
     assert db.load_registry().result_count == 2
 
 
+def test_performance_reports_belong_to_the_pacemaker_and_follow_distance_visibility(database, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry import main
+
+    migrate.migrate()
+    held_on = date.today() - timedelta(days=1)
+    event = db.save_race_result(sample(athlete_name='Иванов Иван', held_on=held_on), '00:50').event
+    result, = db.get_event_results(event)
+    other_event = db.save_race_result(sample(athlete_name='Иванов Иван', held_on=held_on,
+                                            distance_km='21.1'), '01:45').event
+    other_result, = db.get_event_results(other_event)
+    with database() as connection:
+        owner_id, captain_id, admin_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('report-author', false), ('captain', false), ('admin', true) RETURNING id"""
+        )]
+        connection.execute('UPDATE pacemakers SET account_id = %s WHERE id = %s', (owner_id, result.pacemaker_id))
+        connection.execute('UPDATE events SET captain_account_id = %s WHERE id = %s', (captain_id, event.id))
+
+    owner = auth.SignedInAccount(owner_id, 'author', None, pacemaker_id=result.pacemaker_id)
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    actor = None
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    monkeypatch.setattr(auth, 'oauth_settings', lambda: ('test-client', 'http://test'))
+    notifications = []
+    monkeypatch.setattr(main.support, 'send_telegram_notification',
+                        lambda text, url, **kwargs: notifications.append((text, url)))
+    client = TestClient(main.app, follow_redirects=False, headers={'origin': 'http://test'})
+
+    path = f'/results/{result.id}'
+    report_path = path + '/report'
+    controls = f'/events/{event.id}/reports'
+    profile_url = f'/pacemakers/{result.pacemaker_id}'
+    begin = 'На последнем километре была разметка.'
+    report = begin + (' Сложный поворот.' * 12) + ' <b>конец отчёта</b>'
+    data = {'action': 'save', 'report': report}
+    old_rating = db.load_registry().pacemakers[0].rating
+    assert 'Добавить отчёт о выступлении' not in client.get(path).text
+    assert client.post(report_path, data=data).status_code == 401
+    for actor in (captain, admin):
+        assert 'Добавить отчёт о выступлении' not in client.get(path).text
+        assert client.post(report_path, data=data).status_code == 403
+        assert db.save_performance_report(result.id, actor.id, report) is None
+
+    actor = owner
+    assert 'Добавить отчёт о выступлении' in client.get(path).text
+    assert client.post(report_path, data=data, headers={'origin': 'https://other.example'}).status_code == 403
+    assert client.post(report_path, data={'action': 'save', 'report': '  '}).status_code == 422
+    published = client.post(report_path, data=data)
+    assert published.status_code == 303 and published.headers['location'].endswith('#performance-report')
+    assert client.post(report_path, data=data).status_code == 303
+    assert notifications == [('Отчёт пейсмейкера о выступлении\nИванов Иван · ' + event.name + '\n\n' + report,
+                              'https://pacersreg.ru' + path + '#performance-report')]
+    assert db.load_registry().pacemakers[0].rating == old_rating
+    assert client.post(controls, data={'action': 'disable'}).status_code == 403
+    assert client.post(f'/results/{other_result.id}/report', data={'action': 'save', 'report': 'Полумарафон'}).status_code == 303
+
+    actor = None
+    detail = client.get(path).text
+    assert '&lt;b&gt;конец отчёта&lt;/b&gt;' in detail and '<b>конец отчёта</b>' not in detail
+    assert f'<time datetime="{held_on}">' in detail
+    for list_path in ('/', '/?fragment=true', profile_url):
+        page = client.get(list_path).text
+        assert 'result-report-icon' in page and begin in page and 'конец отчёта' not in page
+    assert db.get_pacemaker_profile(result.pacemaker_id).results[-1].report_preview == report[:120] + '…'
+
+    actor = captain
+    assert client.post(report_path, data={'action': 'delete'}).status_code == 403
+    assert client.post(controls, data={'action': 'disable'}).status_code == 303
+    actor = owner
+    assert client.post(report_path, data=data).status_code == 409
+    assert begin not in client.get(path).text
+    assert begin not in client.get('/').text and 'Полумарафон' in client.get('/').text
+    with database() as connection:
+        assert connection.execute('SELECT performance_report FROM race_results WHERE id = %s',
+                                  (result.id,)).fetchone() == (report,)
+
+    actor = admin
+    assert client.post(controls, data={'action': 'enable'}).status_code == 303
+    assert begin in client.get(path).text and 'Удалить отчёт' in client.get(path).text
+    assert client.post(report_path, data={'action': 'delete'}).status_code == 303
+    assert db.get_result_details(result.id).report_text is None
+
+
 def test_schema_can_adopt_existing_installation_without_data_loss(database):
     with database() as connection:
         connection.execute((migrate.MIGRATIONS_DIR / '0001_baseline.sql').read_text())
@@ -155,6 +240,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0029_backfill_event_organizers.sql',
         '0030_pacemaker_registry_visibility.sql',
         '0031_did_not_finish.sql',
+        '0032_performance_reports.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -330,7 +416,8 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
     assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql', '0027_manual_results.sql',
                                  '0028_event_organizers.sql', '0029_backfill_event_organizers.sql',
-                                 '0030_pacemaker_registry_visibility.sql', '0031_did_not_finish.sql']
+                                 '0030_pacemaker_registry_visibility.sql', '0031_did_not_finish.sql',
+                                 '0032_performance_reports.sql']
     assert migrate.migrate() == []
     long = db.get_event(public)
     short = db.get_event_for_import(sample(source_event_id=long.source_event_id))

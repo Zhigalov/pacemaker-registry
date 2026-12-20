@@ -103,6 +103,7 @@
   <p class="event-note">{% if not event.splits_enabled %}Учёт отсечек выключен для этого соревнования: итог равен оценке за финиш.{% elif result.splits_rating is none %}Недостаточно данных по отсечкам для оценки темпа: итог равен оценке за финиш.{% else %}Итог: 60% финиш + 40% темп. Оценки темпа взвешены по длине отрезков.{% endif %}</p>
   {% else %}<p class="event-note">Время не подтверждено. Выступление показано без оценки.</p>{% endif %}
 </section>
+{% include '_performance_report.html' %}
 {% if not result.is_dnf %}
 <section class="event-editor result-checkpoints" aria-labelledby="checkpoints-title">
   <h2 id="checkpoints-title">Все контрольные точки <span class="event-note">· {{ result.checkpoints|length }}</span></h2>

@@ -1,0 +1,35 @@
+{% if details.report_text or can_write_report %}
+<section class="event-editor performance-report" id="performance-report" aria-label="Отчёт о выступлении">
+  {% if details.report_text %}
+  <h2>Отчёт о выступлении</h2>
+  <p class="event-meta event-note">
+    <span>{{ details.athlete_name }}</span>
+    {% if event.held_on %}
+    <time datetime="{{ event.held_on.isoformat() }}">{{ event.held_on.strftime('%d.%m.%Y') }}</time>
+    {% else %}<span>Дата старта не указана</span>{% endif %}
+    <span>{{ result.distance_km }} км</span>
+  </p>
+  <p class="performance-report-body">{{ details.report_text }}</p>
+  {% endif %}
+  {% if report_error %}<p class="error-message" role="alert">{{ report_error }}</p>{% endif %}
+  {% if can_write_report %}
+  <details class="flag-editor"{% if report_error %} open{% endif %}>
+    <summary>{{ 'Редактировать отчёт' if details.report_text else 'Добавить отчёт о выступлении' }}</summary>
+    <form method="post" action="{{ report_url }}">
+      <label for="report-text">Текст отчёта</label>
+      <textarea id="report-text" name="report" required rows="4" maxlength="{{ report_max_length }}">{{ report_input or '' }}</textarea>
+      <button class="button button--primary" type="submit" name="action" value="save">{{ 'Сохранить' if details.report_text else 'Опубликовать' }}</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if details.report_text and (can_write_report or (signed_in_account and signed_in_account.is_admin)) %}
+  <details class="flag-editor">
+    <summary>Удалить отчёт</summary>
+    <form method="post" action="{{ report_url }}">
+      <p class="event-note">Удалить этот отчёт?</p>
+      <button class="button" type="submit" name="action" value="delete">Удалить</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endif %}

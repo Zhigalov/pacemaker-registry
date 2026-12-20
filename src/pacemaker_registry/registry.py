@@ -43,6 +43,8 @@ class ScoredResult:
     time_confirmed: bool = True
     pacemaker_registry_hidden: bool = False
     is_dnf: bool = False
+    report_preview: str | None = None
+    report_text: str | None = None
 
     @property
     def is_public(self) -> bool:
@@ -71,6 +73,7 @@ class ScoredResult:
             status=self.status, hidden_reason=self.hidden_reason, event_status=self.event.status,
             event_hidden_reason=self.event.hidden_reason,
             is_manual=self.is_manual, time_confirmed=self.time_confirmed, is_dnf=self.is_dnf,
+            report_preview=self.report_preview,
         )
 
     def details(self) -> RegistryResult:

@@ -27,6 +27,8 @@ from pacemaker_registry.db import (
     save_event_rating,
     save_event_pace_rating,
     get_result_details,
+    save_performance_report,
+    set_event_reports_enabled,
     update_result_target_time,
     check_database,
     get_event_for_import,
@@ -315,8 +317,23 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
 @app.get("/events/{event_id}", response_class=HTMLResponse)
 def event_page(request: Request, event_id: int, saved: bool = False,
                notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn", "result_removed",
-                               "organizer_saved"] | None = None):
+                               "organizer_saved", "reports_saved"] | None = None):
     return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
+
+
+@app.post("/events/{event_id}/reports")
+def update_event_reports(request: Request, event_id: int,
+                         action: Annotated[Literal["enable", "disable"], Form()]):
+    account = auth.require_write(request)
+    event = _load_event_or_404(request, event_id)
+    _require_event_editor(account, event)
+    try:
+        updated = set_event_reports_enabled(event.id, account.id, action == "enable")
+    except (PsycopgError, RuntimeError) as error:
+        raise HTTPException(503, "Не удалось изменить видимость отчётов.") from error
+    if not updated:
+        raise HTTPException(409, "Не удалось изменить видимость отчётов. Обновите страницу.")
+    return RedirectResponse(f"/events/{event.id}?notice=reports_saved#event-reports", status_code=303)
 
 
 @app.post("/events/{event_id}/organizer", response_class=HTMLResponse)
@@ -557,11 +574,16 @@ def _load_result_or_404(request: Request, result_id: int):
     return details
 
 
+REPORT_MAX_LENGTH = 2000
+
+
 def _result_response(request, details, filters, *,
-                     target_time=None, ideal_finish_time=None, error=None, saved=False, status_code=200):
+                     target_time=None, ideal_finish_time=None, error=None, saved=False, status_code=200,
+                     report_error=None, report_input=None):
     source_url, source_event_url = _result_source_links(details.source_url)
     stored_ideal = details.result.ideal_finish_time
     displayed_ideal = format_target_time(stored_ideal) if stored_ideal and not details.result.is_dnf else ""
+    account = auth.request_account(request)
     return templates.TemplateResponse(
         request=request, name="result.html",
         context={
@@ -579,6 +601,13 @@ def _result_response(request, details, filters, *,
             "ideal_finish_time_display": displayed_ideal,
             "ideal_finish_time_value": displayed_ideal if ideal_finish_time is None else ideal_finish_time,
             "error": error, "saved": saved,
+            "can_write_report": bool(account and account.pacemaker_id == details.pacemaker_id
+                                     and details.result.visibility_status == EventStatus.AVAILABLE
+                                     and details.event.reports_enabled),
+            "report_error": report_error,
+            "report_input": details.report_text if report_input is None else report_input,
+            "report_url": filters.url(f"/results/{details.result.id}/report") + "#performance-report",
+            "report_max_length": REPORT_MAX_LENGTH,
         },
         status_code=status_code,
     )
@@ -592,6 +621,40 @@ def result_page(
 ):
     return _result_response(request, _load_result_or_404(request, result_id),
                             filters, saved=saved)
+
+
+@app.post("/results/{result_id}/report", response_class=HTMLResponse)
+def update_performance_report(
+    request: Request, result_id: int, filters: Filters,
+    action: Annotated[Literal["save", "delete"], Form()],
+    report: Annotated[str, Form(max_length=REPORT_MAX_LENGTH)] = "",
+):
+    account = auth.require_write(request)
+    details = _load_result_or_404(request, result_id)
+    own_performance = account.pacemaker_id == details.pacemaker_id
+    if not (own_performance or action == "delete" and account.is_admin):
+        raise HTTPException(403, "Написать отчёт может только пейсмейкер этого выступления.")
+    if details.result.visibility_status != EventStatus.AVAILABLE or not details.event.reports_enabled:
+        raise HTTPException(409, "Отчёты для этого выступления недоступны.")
+    report = report.strip()
+    if action == "save" and (not report or "\x00" in report):
+        return _result_response(request, details, filters, report_input=report,
+                                report_error="Введите текст отчёта.", status_code=422)
+    try:
+        changed = save_performance_report(result_id, account.id, report if action == "save" else None)
+    except (PsycopgError, RuntimeError):
+        return _result_response(request, details, filters, report_input=report,
+                                report_error="Не удалось сохранить изменение. Попробуйте ещё раз.", status_code=503)
+    if changed is None:
+        raise HTTPException(409, "Доступ к отчёту изменился. Обновите страницу.")
+    result_path = f"/results/{result_id}#performance-report"
+    if changed and action == "save":
+        support.send_telegram_notification(
+            f"Отчёт пейсмейкера о выступлении\n{details.athlete_name} · {details.event.name}\n\n{report}",
+            f"https://pacersreg.ru{result_path}",
+            button_text="Открыть отчёт",
+        )
+    return RedirectResponse(filters.url(f"/results/{result_id}") + "#performance-report", status_code=303)
 
 
 @app.post("/results/{result_id}/visibility")

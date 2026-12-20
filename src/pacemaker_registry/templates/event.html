@@ -58,11 +58,13 @@
 </header>
 {% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
 {% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
+{% if notice == 'reports_saved' %}<p class="event-success" role="status">Видимость отчётов изменена.</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
-{% if can_change_organizer %}
+{% if event.is_public and can_edit_event %}
 <section class="event-editor event-management" id="event-settings" aria-label="Настройки соревнования">
+  {% if can_change_organizer %}
   <form class="event-organizer-editor" method="post" action="/events/{{ event.id }}/organizer">
     <h2><label for="event-organizer">Организатор</label></h2>
     <div class="form-row">
@@ -70,7 +72,17 @@
       <button class="button button--primary" type="submit">Сохранить</button>
     </div>
   </form>
-  {{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', false, none) }}
+  {% endif %}
+  <form class="event-editor-heading event-report-control" id="event-reports" method="post" action="/events/{{ event.id }}/reports">
+    <div>
+      <h2>Отчёты пейсмейкеров</h2>
+      <p>{{ 'Отчёты видны на этой дистанции.' if event.reports_enabled else 'Отчёты скрыты на этой дистанции. Сохранённые тексты появятся при включении.' }}</p>
+    </div>
+    <button class="button" type="submit" name="action" value="{{ 'disable' if event.reports_enabled else 'enable' }}">
+      {{ 'Отключить отчёты' if event.reports_enabled else 'Включить отчёты' }}
+    </button>
+  </form>
+  {% if can_change_organizer %}{{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', false, none) }}{% endif %}
 </section>
 {% elif event.status == 'hidden' and signed_in_account and signed_in_account.is_admin %}
 <section class="event-editor event-management" aria-label="Видимость соревнования">
@@ -138,7 +150,7 @@
 {% endif %}
 {% if can_edit_event %}
 {% set rating_tag = 'section' if event.is_draft else 'form' %}
-<{{ rating_tag }} class="event-editor"{% if not event.is_draft %}{% if not can_change_organizer %} id="event-settings"{% endif %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
+<{{ rating_tag }} class="event-editor"{% if not event.is_draft %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
   <div class="event-editor-heading">
     <div><h2>Оценка за финиш</h2><p>Перетащите точки на графике или задайте значения в полях.</p></div>
     {% if draft_settings %}

@@ -10,6 +10,9 @@
 {% if result.is_manual %}{{ manual_badge() }}{% endif %}
 <strong class="result-event-name" title="{{ result.event_name }}">{{ result.event_name.removesuffix(' · ' ~ result.distance_km ~ ' км') }}</strong>
 <strong class="result-distance">{{ result.distance_km }} км</strong>
+{% if result.report_preview %}
+<span class="result-report-icon" data-tooltip="{{ result.report_preview }}">{{ icon('report') }}<span class="visually-hidden">Есть отчёт о выступлении</span></span>
+{% endif %}
 {% if status != 'available' %}<span class="event-status">{{ status.label }}</span>{% endif %}
 </span>
 <span class="result-summary-times">

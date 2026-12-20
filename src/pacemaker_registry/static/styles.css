@@ -306,7 +306,7 @@ h1 {
 
 .form-row { display: flex; gap: 0.65rem; }
 
-input, .manual-result-form textarea {
+input, .manual-result-form textarea, .performance-report textarea {
   min-width: 0;
   min-height: 3rem;
   flex: 1;
@@ -1075,7 +1075,7 @@ div.result-summary:hover { transform: none; box-shadow: none; }
 .result-score--total { box-shadow: inset 0 0 0 1px currentColor; }
 .result-summary-ratings small { color: inherit !important; font-size: .65rem; }
 .result-unrated { grid-column: 1 / -1; color: var(--muted); }
-.manual-result-badge { display: inline-flex; align-items: center; flex: none; color: var(--accent); vertical-align: middle; }
+.manual-result-badge, .result-report-icon { display: inline-flex; align-items: center; flex: none; color: var(--accent); vertical-align: middle; }
 .result-score--missing { --rating-color: var(--placeholder); --rating-bg: var(--surface-subtle); }
 .result-summary--unpublished .result-summary-ratings > span {
   background: var(--accent-soft);
@@ -1460,6 +1460,10 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   max-width: 100%;
 }
 .result-tools > .visibility-control > .event-note { margin-block: .25rem; }
+.performance-report { scroll-margin-top: 1rem; }
+.performance-report-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.performance-report textarea { display: block; width: 100%; margin: .35rem 0 .65rem; resize: vertical; }
+.performance-report .flag-editor:last-child { margin-bottom: 0; }
 .result-link-button {
   min-height: 2.75rem;
   padding: .65rem .85rem;
@@ -1686,6 +1690,9 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .moderation-progress .button { white-space: nowrap; }
 .draft-metadata, .event-management { margin-bottom: .85rem; }
 .event-organizer-editor { display: grid; gap: .55rem; }
+.event-report-control { flex-wrap: wrap; }
+.event-organizer-editor + .event-report-control { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.event-report-control p { margin: .25rem 0 0; }
 .event-management > details.visibility-control {
   max-width: none;
   margin-bottom: 0;
