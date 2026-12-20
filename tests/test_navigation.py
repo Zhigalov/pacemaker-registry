@@ -38,6 +38,7 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
         'add-event': 'Добавление соревнования',
         'link-profile': 'Вход и привязка профиля',
         'tips': 'Чаевые через CloudTips',
+        'profile-visibility': 'Видимость профиля в рейтинге',
         'hidden-results': 'Скрытые соревнования и выступления',
         'questions': 'Поддержка',
     }
@@ -47,6 +48,9 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
         assert f'<summary>{title}</summary>' in response.text
         assert f'href="/about#{section}" aria-label="Скопировать ссылку на раздел «{title}»"' in response.text
     assert 'href="/support">Открыть форму обращения' in response.text
+    for instruction in ('Скрыть из рейтинга', 'Вернуть в рейтинг',
+                        'Имя и результаты пейсмейкера по-прежнему видны на странице соревнования'):
+        assert instruction in response.text
     assert 'href="/about" aria-current="page"' in response.text
     for heading in ('По каким правилам строится рейтинг', 'Детали расчёта', 'Опыт и качество',
                     'Две десятки за финиш', 'Дистанция и заданный темп', 'Повторные промахи'):
