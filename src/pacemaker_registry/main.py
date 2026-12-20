@@ -268,13 +268,14 @@ def about_page(request: Request):
     event = RegistryEvent(0, "Пример", splits_enabled=False,
                           rating_config=EventRatingConfig(right_bad=70, right_score=3))
 
-    def example(chip_time, *, distance="42.195", flag="03:00"):
-        return score_result(0, event, Decimal(distance), flag, chip_time, None, ())
+    def example(chip_time, *, distance="42.195", flag="03:00", is_dnf=False):
+        return score_result(0, event, Decimal(distance), flag, chip_time, None, (), is_dnf=is_dnf)
 
     perfect = example("03:00:00")
     nine = example("03:00:10")
     eight = example("03:00:20")
     miss = example("03:01:10")
+    dnf = example(None, is_dnf=True)
     histories = {
         "one": [perfect], "two": [perfect] * 2, "five_nine": [perfect] * 5 + [nine],
         "six_eights": [eight] * 6, "five": [perfect] * 5, "ten_nine": [perfect] * 10 + [nine],
@@ -282,6 +283,7 @@ def about_page(request: Request):
         "half": [example("01:30:00", distance="21.0975", flag="01:30")],
         "slower_half": [example("01:45:00", distance="21.0975", flag="01:45")],
         "ten": [perfect] * 10, "one_miss": [perfect] * 10 + [miss], "two_misses": [perfect] * 10 + [miss] * 2,
+        "one_dnf": [perfect] * 10 + [dnf], "three_dnfs": [perfect] * 10 + [dnf] * 3,
         "four": [perfect] * 2 + [miss] * 2, "twenty": [perfect] * 18 + [miss] * 2,
     }
     examples = {key: pacemaker_rating(results) for key, results in histories.items()}
