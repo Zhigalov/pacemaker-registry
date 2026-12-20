@@ -50,8 +50,8 @@ async def test_detail_renders_every_split_readonly_graphs_and_context(monkeypatc
     assert marker_sets[1][0]['deviation'] == pytest.approx(300 - 12600 / 42.2)
     assert 'href="/?event_id=1&amp;min_events=3"' in response.text
     assert 'href="/events/1"' in response.text
-    assert 'href="/pacemakers/7"' in response.text
-    assert 'href="/pacemakers/7">Профиль пейсера</a>' in response.text
+    assert '<h1><a href="/pacemakers/7">Тестов &lt;Первый&gt;</a></h1>' in response.text
+    assert 'Профиль пейсера</a>' not in response.text
     assert 'href="https://results.runc.run/event/marathon/"' in response.text
     assert 'href="https://results.runc.run/event/marathon/result/123/"' in response.text
 

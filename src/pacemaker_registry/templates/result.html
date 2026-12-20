@@ -17,7 +17,13 @@
 <header class="event-heading result-detail-heading">
   <a class="quiet-link result-back" href="{{ back_url }}">{{ back_label }}</a>
   <div class="event-title-row">
-    <h1>{{ details.athlete_name }}</h1>
+    <h1>
+      {%- if not details.pacemaker_registry_hidden or (signed_in_account and signed_in_account.can_edit_profile(details.pacemaker_id)) -%}
+      <a href="/pacemakers/{{ details.pacemaker_id }}">{{ details.athlete_name }}</a>
+      {%- else -%}
+      {{ details.athlete_name }}
+      {%- endif -%}
+    </h1>
     {% if result.is_manual %}{{ manual_badge(focusable=true) }}{% endif %}
     {% if result.is_dnf %}<span class="result-score" style="{{ 0 | rating_color }}">Сход</span>{% endif %}
     {% if result.visibility_status != 'available' %}<span class="event-status event-status--{{ result.visibility_status.value }}">{{ result.visibility_status.label }}</span>{% endif %}
@@ -26,14 +32,13 @@
     <a class="quiet-link" href="/events/{{ event.id }}">{{ event.name }}{% if event.distance_km is none %} · {{ result.distance_km }} км{% endif %}</a>
     {% if event.target_time_type %}<span>Флаг · {{ 'саб-минута' if event.target_time_type == 'sub_minute' else 'ровное время' }}</span>{% endif %}
   </p>
+  {% if event.is_public or source_event_url or source_url %}
   <nav class="result-links" aria-label="Ссылки по выступлению">
-    {% if not details.pacemaker_registry_hidden or (signed_in_account and signed_in_account.can_edit_profile(details.pacemaker_id)) %}
-    <a class="quiet-link" href="/pacemakers/{{ details.pacemaker_id }}">Профиль пейсера</a>
-    {% endif %}
     {% if event.is_public %}<a class="quiet-link" href="/events/{{ event.id }}#team">Команда старта</a>{% endif %}
     {% if source_event_url %}<a class="quiet-link" href="{{ source_event_url }}" target="_blank" rel="noopener noreferrer">Старт у организатора <span aria-hidden="true">↗</span></a>{% endif %}
     {% if source_url %}<a class="quiet-link" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Результат у организатора <span aria-hidden="true">↗</span></a>{% endif %}
   </nav>
+  {% endif %}
   {% if result.is_manual %}<p class="event-note">{{ 'Подтверждение схода' if result.is_dnf else 'Источник времени' }} · {{ result.time_source }}</p>{% endif %}
 </header>
 <div class="section-stack">

@@ -98,6 +98,7 @@ def test_hidden_pacemaker_profile_stays_in_event_team(database, monkeypatch):
     assert hidden.headers['location'] == profile_url + '/edit#registry-visibility'
     assert 'Вернуть в рейтинг' in client.get(profile_url + '/edit').text
     assert 'Скрыт из рейтинга' in client.get(profile_url).text
+    assert f'<h1><a href="{profile_url}">Иванов Иван</a></h1>' in client.get(result_url).text
     assert db.get_pacemaker_profile(result.pacemaker_id, include_rank=True).rank is None
 
     actor = captain
@@ -112,13 +113,14 @@ def test_hidden_pacemaker_profile_stays_in_event_team(database, monkeypatch):
     assert team.status_code == 200 and 'Иванов Иван' in team.text
     assert f'href="{result_url}"' in team.text and '00:49:55' in team.text
     detail = client.get(result_url)
-    assert detail.status_code == 200 and 'Иванов Иван' in detail.text
+    assert detail.status_code == 200 and '<h1>Иванов Иван</h1>' in detail.text
     assert f'href="{profile_url}"' not in detail.text
     assert f'href="{event_url}#team"' in detail.text
     assert client.post(profile_url + '/reviews', data={'score': 5}).status_code == 404
 
     actor = admin
     assert client.get('/p/ivanov').status_code == 200
+    assert f'<h1><a href="{profile_url}">Иванов Иван</a></h1>' in client.get(result_url).text
     assert client.post(visibility_url, data={'action': 'restore'}).status_code == 303
     assert client.post(visibility_url, data={'action': 'hide'}).status_code == 303
     actor = owner

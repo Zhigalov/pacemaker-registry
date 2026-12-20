@@ -1459,7 +1459,7 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .result-back { display: inline-block; padding-block: .2rem; }
 .result-detail-heading .event-title-row { margin-top: .45rem; }
 .result-detail-heading .event-meta { gap: .2rem .85rem; margin-bottom: 0; font-size: .85rem; }
-.result-detail-heading .event-meta a { text-decoration: underline; text-underline-offset: .14em; }
+.result-detail-heading :is(h1, .event-meta) a { text-decoration: underline; text-underline-offset: .14em; }
 .result-links { display: flex; flex-wrap: wrap; gap: .1rem 1rem; margin-top: .45rem; }
 .result-links a { padding-block: .25rem; }
 .result-tools {
