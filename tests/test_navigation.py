@@ -37,6 +37,7 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
         'achievements': 'Достижения пейсмейкеров',
         'add-event': 'Добавление соревнования',
         'link-profile': 'Вход и привязка профиля',
+        'performance-comments': 'Комментарии к выступлениям',
         'tips': 'Чаевые через CloudTips',
         'profile-visibility': 'Видимость профиля в рейтинге',
         'hidden-results': 'Скрытые соревнования и выступления',

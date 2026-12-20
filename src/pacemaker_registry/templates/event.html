@@ -58,7 +58,7 @@
 </header>
 {% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
 {% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
-{% if notice == 'reports_saved' %}<p class="event-success" role="status">Видимость отчётов изменена.</p>{% endif %}
+{% if notice == 'reports_saved' %}<p class="event-success" role="status">Видимость комментариев изменена.</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
 {% if saved %}<p class="event-success" role="status">Формула сохранена. Рейтинг результатов этого соревнования пересчитан при отображении.</p>{% endif %}
 {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
@@ -75,11 +75,11 @@
   {% endif %}
   <form class="event-editor-heading event-report-control" id="event-reports" method="post" action="/events/{{ event.id }}/reports">
     <div>
-      <h2>Отчёты пейсмейкеров</h2>
-      <p>{{ 'Отчёты видны на этой дистанции.' if event.reports_enabled else 'Отчёты скрыты на этой дистанции. Сохранённые тексты появятся при включении.' }}</p>
+      <h2>Комментарии пейсмейкеров</h2>
+      <p>{{ 'Комментарии видны на этой дистанции.' if event.reports_enabled else 'Комментарии скрыты на этой дистанции. Сохранённые тексты появятся при включении.' }}</p>
     </div>
     <button class="button" type="submit" name="action" value="{{ 'disable' if event.reports_enabled else 'enable' }}">
-      {{ 'Отключить отчёты' if event.reports_enabled else 'Включить отчёты' }}
+      {{ 'Отключить комментарии' if event.reports_enabled else 'Включить комментарии' }}
     </button>
   </form>
   {% if can_change_organizer %}{{ visibility_control('/events/' ~ event.id ~ '/visibility', 'Скрыть соревнование', false, none) }}{% endif %}

@@ -330,9 +330,9 @@ def update_event_reports(request: Request, event_id: int,
     try:
         updated = set_event_reports_enabled(event.id, account.id, action == "enable")
     except (PsycopgError, RuntimeError) as error:
-        raise HTTPException(503, "Не удалось изменить видимость отчётов.") from error
+        raise HTTPException(503, "Не удалось изменить видимость комментариев.") from error
     if not updated:
-        raise HTTPException(409, "Не удалось изменить видимость отчётов. Обновите страницу.")
+        raise HTTPException(409, "Не удалось изменить видимость комментариев. Обновите страницу.")
     return RedirectResponse(f"/events/{event.id}?notice=reports_saved#event-reports", status_code=303)
 
 
@@ -633,26 +633,26 @@ def update_performance_report(
     details = _load_result_or_404(request, result_id)
     own_performance = account.pacemaker_id == details.pacemaker_id
     if not (own_performance or action == "delete" and account.is_admin):
-        raise HTTPException(403, "Написать отчёт может только пейсмейкер этого выступления.")
+        raise HTTPException(403, "Добавить комментарий может только пейсмейкер этого выступления.")
     if details.result.visibility_status != EventStatus.AVAILABLE or not details.event.reports_enabled:
-        raise HTTPException(409, "Отчёты для этого выступления недоступны.")
+        raise HTTPException(409, "Комментарии для этого выступления недоступны.")
     report = report.strip()
     if action == "save" and (not report or "\x00" in report):
         return _result_response(request, details, filters, report_input=report,
-                                report_error="Введите текст отчёта.", status_code=422)
+                                report_error="Введите текст комментария.", status_code=422)
     try:
         changed = save_performance_report(result_id, account.id, report if action == "save" else None)
     except (PsycopgError, RuntimeError):
         return _result_response(request, details, filters, report_input=report,
                                 report_error="Не удалось сохранить изменение. Попробуйте ещё раз.", status_code=503)
     if changed is None:
-        raise HTTPException(409, "Доступ к отчёту изменился. Обновите страницу.")
+        raise HTTPException(409, "Доступ к комментарию изменился. Обновите страницу.")
     result_path = f"/results/{result_id}#performance-report"
     if changed and action == "save":
         support.send_telegram_notification(
-            f"Отчёт пейсмейкера о выступлении\n{details.athlete_name} · {details.event.name}\n\n{report}",
+            f"Комментарий пейсмейкера к выступлению\n{details.athlete_name} · {details.event.name}\n\n{report}",
             f"https://pacersreg.ru{result_path}",
-            button_text="Открыть отчёт",
+            button_text="Открыть комментарий",
         )
     return RedirectResponse(filters.url(f"/results/{result_id}") + "#performance-report", status_code=303)
 

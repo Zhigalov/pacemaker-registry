@@ -163,24 +163,24 @@ def test_performance_reports_belong_to_the_pacemaker_and_follow_distance_visibil
     controls = f'/events/{event.id}/reports'
     profile_url = f'/pacemakers/{result.pacemaker_id}'
     begin = 'На последнем километре была разметка.'
-    report = begin + (' Сложный поворот.' * 12) + ' <b>конец отчёта</b>'
+    report = begin + (' Сложный поворот.' * 12) + ' <b>конец комментария</b>'
     data = {'action': 'save', 'report': report}
     old_rating = db.load_registry().pacemakers[0].rating
-    assert 'Добавить отчёт о выступлении' not in client.get(path).text
+    assert 'Добавить комментарий' not in client.get(path).text
     assert client.post(report_path, data=data).status_code == 401
     for actor in (captain, admin):
-        assert 'Добавить отчёт о выступлении' not in client.get(path).text
+        assert 'Добавить комментарий' not in client.get(path).text
         assert client.post(report_path, data=data).status_code == 403
         assert db.save_performance_report(result.id, actor.id, report) is None
 
     actor = owner
-    assert 'Добавить отчёт о выступлении' in client.get(path).text
+    assert 'Добавить комментарий' in client.get(path).text
     assert client.post(report_path, data=data, headers={'origin': 'https://other.example'}).status_code == 403
     assert client.post(report_path, data={'action': 'save', 'report': '  '}).status_code == 422
     published = client.post(report_path, data=data)
     assert published.status_code == 303 and published.headers['location'].endswith('#performance-report')
     assert client.post(report_path, data=data).status_code == 303
-    assert notifications == [('Отчёт пейсмейкера о выступлении\nИванов Иван · ' + event.name + '\n\n' + report,
+    assert notifications == [('Комментарий пейсмейкера к выступлению\nИванов Иван · ' + event.name + '\n\n' + report,
                               'https://pacersreg.ru' + path + '#performance-report')]
     assert db.load_registry().pacemakers[0].rating == old_rating
     assert client.post(controls, data={'action': 'disable'}).status_code == 403
@@ -188,11 +188,11 @@ def test_performance_reports_belong_to_the_pacemaker_and_follow_distance_visibil
 
     actor = None
     detail = client.get(path).text
-    assert '&lt;b&gt;конец отчёта&lt;/b&gt;' in detail and '<b>конец отчёта</b>' not in detail
+    assert '&lt;b&gt;конец комментария&lt;/b&gt;' in detail and '<b>конец комментария</b>' not in detail
     assert f'<time datetime="{held_on}">' in detail
     for list_path in ('/', '/?fragment=true', profile_url):
         page = client.get(list_path).text
-        assert 'result-report-icon' in page and begin in page and 'конец отчёта' not in page
+        assert 'result-report-icon' in page and begin in page and 'конец комментария' not in page
     assert db.get_pacemaker_profile(result.pacemaker_id).results[-1].report_preview == report[:120] + '…'
 
     actor = captain
@@ -208,7 +208,7 @@ def test_performance_reports_belong_to_the_pacemaker_and_follow_distance_visibil
 
     actor = admin
     assert client.post(controls, data={'action': 'enable'}).status_code == 303
-    assert begin in client.get(path).text and 'Удалить отчёт' in client.get(path).text
+    assert begin in client.get(path).text and 'Удалить комментарий' in client.get(path).text
     assert client.post(report_path, data={'action': 'delete'}).status_code == 303
     assert db.get_result_details(result.id).report_text is None
 
