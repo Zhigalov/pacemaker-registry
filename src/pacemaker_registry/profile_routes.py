@@ -19,10 +19,10 @@ from pacemaker_registry.profiles import (
 )
 
 
-def _load(pacemaker_id, *, with_results=True, include_rank=False):
+def _load(pacemaker_id, *, with_results=True, include_rank=False, include_statistics=False):
     try:
         profile = db.get_pacemaker_profile(pacemaker_id, with_results=with_results,
-                                           include_rank=include_rank)
+                                           include_rank=include_rank, include_statistics=include_statistics)
     except (PsycopgError, RuntimeError):
         raise HTTPException(503, 'Не удалось загрузить пейсмейкера. Попробуйте позже.') from None
     if profile is None:
@@ -85,7 +85,7 @@ def create_profile_router(templates):
 
     @router.get('/pacemakers/{pacemaker_id}')
     def profile_page(request: Request, pacemaker_id: int, saved: bool = False):
-        profile = _load(pacemaker_id, include_rank=True)
+        profile = _load(pacemaker_id, include_rank=True, include_statistics=True)
         notices = {
             'saved': saved,
             'review_saved': request.query_params.get('review_saved') == 'true',

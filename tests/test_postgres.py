@@ -1065,6 +1065,63 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
 
 
+def test_profile_statistics_use_official_results_event_tolerances_and_team_flag(database):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    year = date.today().year
+    first = sample(source_event_id='stats-1', event_name='Первый старт', held_on=date(year, 1, 10),
+                   city='Казань', organizer='Timerman', chip_time='49:37',
+                   checkpoints=(Checkpoint('2', '2', '09:56', '04:58'),
+                                Checkpoint('10', '8', '49:37', '05:08')))
+    event = db.save_race_result(first, '00:50').event
+    db.save_event_rating(event.id, EventRatingConfig(left_good=-15, right_good=0))
+    for name, chip, flag in (
+        ('Пейсер Первый', '49:51', '00:50'),
+        ('Пейсер Второй', '50:03', '00:50'),
+        ('Пейсер Третий', '56:00', '00:55'),
+    ):
+        db.save_race_result(replace(first, athlete_name=name, chip_time=chip, source_participant_id=str(uuid4())), flag)
+    for index, chip, held in (
+        (2, '49:45', date(year, 2, 10)),
+        (3, '50:00', date(year - 2, 2, 10)),
+        (4, '50:18', date(year, 3, 10)),
+        (5, '58:00', date(year, 4, 10)),
+        (6, '46:00', date(year, 5, 10)),
+    ):
+        result = sample(source_event_id=f'stats-{index}', event_name=f'Старт {index}', chip_time=chip, held_on=held,
+                        city='Пермь', organizer='Беговой клуб', checkpoints=())
+        imported = db.save_race_result(result, '00:50').event
+        db.save_event_rating(imported.id, EventRatingConfig(left_good=-15, right_good=0))
+        with database() as connection:
+            if index == 5:
+                connection.execute("""UPDATE race_results SET is_manual = true, time_source = 'Оценка',
+                                      time_confirmed = false WHERE event_id = %s""", (imported.id,))
+            if index == 6:
+                connection.execute("""UPDATE race_results SET status = 'hidden', hidden_reason = 'Ошибка'
+                                      WHERE event_id = %s""", (imported.id,))
+    result = next(result for result in db.get_event_results(event) if result.last_name == 'Testov')
+    stats = db.get_pacemaker_profile(result.pacemaker_id, include_statistics=True).statistics
+    assert (stats.finish.count, stats.finish.within, stats.finish.early, stats.finish.late) == (4, 2, 1, 1)
+    assert (stats.finish.average_absolute, stats.finish.median_absolute, stats.finish.average_signed) == (14, 16.5, -5)
+    assert stats.finish.closest.time_deviation == 0 and stats.finish.average_excess == 13
+    assert stats.year_count == 3 and stats.distance == 40
+    assert stats.pace.count == 1 and stats.pace.average_error == pytest.approx(6.8)
+    assert stats.pace.within_share == pytest.approx(0.2)
+    assert stats.cities == (('Пермь', 3), ('Казань', 1))
+    assert stats.organizers == (('Беговой клуб', 3), ('Timerman', 1))
+    assert (stats.distances[0].within, stats.paces[0].name) == (2, '5:00–5:29 /км')
+    assert [point.result.event.held_on for point in stats.recent] == sorted(
+        point.result.event.held_on for point in stats.recent)
+    first_point = next(point for point in stats.recent if point.result.id == result.id)
+    assert (first_point.team_count, first_point.team_median) == (2, -3)
+    page = TestClient(app).get(f'/pacemakers/{result.pacemaker_id}').raise_for_status().text
+    assert '2 из 4 финишей в допуске' in page and '16,5 с' in page
+    assert 'Медиана команды −3 с (2)' in page
+    assert '6,8 с/км' in page and '20%' in page
+
+
 def test_only_admin_can_change_published_event_organizer(database, monkeypatch, admin_session):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app

@@ -82,11 +82,11 @@ class ScoredResult:
 
 
 def score_result(result_id, event, distance, target_time, chip_time, actual_pace, checkpoints,
-                 *, details=False, **metadata) -> ScoredResult:
+                 *, details=False, collect_segments=False, **metadata) -> ScoredResult:
     target = _target_time_seconds(target_time)
     chip = elapsed_seconds(chip_time)
     segments = _rated_segments(target, distance, checkpoints, event.pace_formula) if event.splits_enabled else ()
-    if details:
+    if details or collect_segments:
         segments = tuple(segments)
     deviation = chip - target
     finish = calculate_rating_for_difference(deviation, event.formula)
@@ -94,7 +94,7 @@ def score_result(result_id, event, distance, target_time, chip_time, actual_pace
     score = ResultScore(finish, splits, calculate_combined_rating(finish, splits), deviation)
     return ScoredResult(result_id, event, distance, target_time, chip_time, score, target, chip,
                         actual_pace=actual_pace, checkpoints=tuple(checkpoints) if details else (),
-                        segments=segments if details else (), **metadata)
+                        segments=segments if details or collect_segments else (), **metadata)
 
 
 def calculate_splits_rating(

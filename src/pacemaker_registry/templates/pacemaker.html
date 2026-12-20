@@ -55,6 +55,9 @@
         </a>
       {% endif %}{% endfor %}</div>
     </section>{% endif %}
+    {% if profile.statistics %}
+      {% with stats=profile.statistics %}{% include '_performance_statistics.html' %}{% endwith %}
+    {% endif %}
 <section class="profile-performances" aria-labelledby="performances-title">
   <div class="profile-results-heading">
     <h2 id="performances-title">Выступления <span>{{ profile.results|length }}</span></h2>

@@ -17,6 +17,7 @@ from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_
 from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, pacemaker_rating, parse_event_rating, parse_pace_rating
 from pacemaker_registry.names import matches_name, name_key, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, ResultStatus, PacemakerProfile
+from pacemaker_registry.performance_stats import performance_statistics, recent_performances
 from pacemaker_registry.registry import score_result, _sort_pacemakers
 from pacemaker_registry.times import format_distance, normalize_target_time, target_seconds
 
@@ -48,7 +49,7 @@ def _read_rows(connection, query, parameters=()):
 
 
 def _read_results(connection, conditions=(), parameters=(), *, events=None, details=False,
-                  include_unpublished=False, include_hidden=False,
+                  include_unpublished=False, include_hidden=False, profile_statistics=False,
                   order=f"lower({DISPLAY_LAST_NAME}), lower({DISPLAY_FIRST_NAME}), rr.created_at DESC, lower(e.name)"):
     """Load and score the same result fields for every application view."""
     checkpoints = "rr.checkpoints" if details else """CASE WHEN e.splits_enabled THEN COALESCE((
@@ -59,6 +60,9 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         e.target_time_type,
         e.rating_config, e.pace_rating_config, e.splits_enabled, e.captain_account_id, e.status, e.hidden_reason,
         {EVENT_IS_OUTDATED} AS is_outdated"""
+    if profile_statistics and events is None:
+        event_fields += """, e.held_on, e.city, e.organizer_id,
+            (SELECT name FROM organizers WHERE id = e.organizer_id) AS organizer_name"""
     detail_fields = ", rr.pace AS actual_pace, rr.source_url, rr.time_source" if details else ""
     query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time, rr.ideal_finish_time,
         rr.status AS result_status, rr.hidden_reason AS result_hidden_reason, rr.is_manual, rr.time_confirmed,
@@ -89,6 +93,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
         results.append(score_result(
             row['id'], events[event_id], row['distance_km'], row['target_time'], row['chip_time'],
             row.get('actual_pace'), row['checkpoints'], details=details, source_url=row.get('source_url', ''),
+            collect_segments=profile_statistics,
             status=ResultStatus(row['result_status']), hidden_reason=row['result_hidden_reason'],
             time_source=row.get('time_source'),
             **{key: row[key] for key in ('pacemaker_id', 'last_name', 'first_name',
@@ -187,7 +192,8 @@ def check_database() -> None:
 
 def get_pacemaker_profile(pacemaker_id: int, *,
                           with_results: bool = True,
-                          include_rank: bool = False) -> PacemakerProfile | None:
+                          include_rank: bool = False,
+                          include_statistics: bool = False) -> PacemakerProfile | None:
     """Load the full history, using public performances for badges and ranking."""
     with connect_database() as connection:
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
@@ -195,7 +201,8 @@ def get_pacemaker_profile(pacemaker_id: int, *,
             f"""SELECT p.id, {PACEMAKER_NAMES}, p.motto AS about, p.avatar_key, p.contacts,
                       p.achievements, p.profile_version AS version, p.login, c.name AS city,
                       bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances,
-                      p.account_id IS NOT NULL AS is_linked
+                      p.account_id IS NOT NULL AS is_linked,
+                      EXTRACT(YEAR FROM CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::int AS competition_year
                FROM pacemakers p LEFT JOIN cities c ON c.id = p.city_id
                LEFT JOIN running_clubs bc ON bc.id = p.club_id
                WHERE p.id = (SELECT COALESCE(merged_into_id, id) FROM pacemakers WHERE id = %s)
@@ -204,18 +211,25 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         if not rows:
             return None
         row = rows[0]
+        year = row.pop('competition_year')
         pacemaker_id = row['id']
         results = []
         rank = None
         if with_results:
             results = _read_results(
                 connection, ('p.id = %s',), (pacemaker_id,), order="rr.created_at DESC, rr.id DESC",
-                include_unpublished=True, include_hidden=True,
+                include_unpublished=True, include_hidden=True, profile_statistics=include_statistics,
             )
         public_results = [result for result in results if result.is_public and result.time_confirmed]
         recent_results = [result for result in public_results if not result.event.is_outdated]
         if include_rank and recent_results:
             rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
+        recent = recent_performances(public_results) if include_statistics else []
+        peers = connection.execute(
+            """SELECT event_id, distance_km, target_time, chip_time FROM race_results
+               WHERE event_id = ANY(%s) AND pacemaker_id <> %s AND status = 'available' AND time_confirmed""",
+            (sorted({result.event.id for result in recent}), pacemaker_id),
+        ).fetchall() if recent else ()
     achievements = tuple(row['achievements'])
     if with_results:
         achievements = resolve_achievements(achievements, (
@@ -224,7 +238,9 @@ def get_pacemaker_profile(pacemaker_id: int, *,
     return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=achievements,
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
-                            rating=pacemaker_rating(recent_results), rank=rank)
+                            rating=pacemaker_rating(recent_results), rank=rank,
+                            statistics=performance_statistics(public_results, recent, peers, year)
+                                       if include_statistics and public_results else None)
 
 
 def _city_options(connection):

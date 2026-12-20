@@ -1,0 +1,165 @@
+{% macro number(value) -%}
+  {{- '%g'|format(value|round(1))|replace('.', ',') -}}
+{%- endmacro %}
+
+{% macro signed(value) -%}
+  {%- if value|round(1) > 0 %}+{% elif value|round(1) < 0 %}−{% endif -%}{{ number(value|abs) }}
+{%- endmacro %}
+
+{% macro percent(part, total) -%}
+  {{- number(100 * part / total) -}}%
+{%- endmacro %}
+
+{% macro finish_measure(label, value, note=none) -%}
+  <div><dt>{{ label }}</dt><dd>{{ value }}{% if note %}<small>{{ note }}</small>{% endif %}</dd></div>
+{%- endmacro %}
+
+{% macro score_bar(label, score) -%}
+  <div class="stats-score" style="--score-width: {{ 10 * (score or 0) }}%">
+    <dt>{{ label }}</dt><dd>{% if score is not none %}<strong>{{ number(score) }}</strong> / 10{% else %}—{% endif %}</dd>
+  </div>
+{%- endmacro %}
+
+{% macro experience_rows(groups, label) -%}
+  <table class="stats-experience-table">
+    <thead><tr><th scope="col">{{ label }}</th><th scope="col">В допуске</th><th scope="col">Медиана</th></tr></thead>
+    <tbody>
+      {% for group in groups %}
+      <tr>
+        <th scope="row"><strong>{{ group.name }}</strong><small>Стартов · {{ group.count }}</small></th>
+        <td>{{ group.within }} из {{ group.count }}</td><td>{{ number(group.median_absolute) }} с</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{%- endmacro %}
+
+{% macro place_counts(label, groups) -%}
+  {% if groups %}
+  <section class="stats-experience-group">
+    <h3>{{ label }} <span>{{ groups|length }}</span></h3>
+    {% set peak = groups[0][1] %}
+    <ul class="stats-place-counts">
+      {% for name, count in groups[:4] %}<li style="--group-width: {{ 100 * count / peak }}%"><span>{{ name }}</span><strong>{{ count }}</strong></li>{% endfor %}
+    </ul>
+    {% if groups|length > 4 %}
+    <details class="stats-more">
+      <summary>Ещё {{ groups|length - 4 }}</summary>
+      <ul class="stats-place-counts">
+        {% for name, count in groups[4:] %}<li style="--group-width: {{ 100 * count / peak }}%"><span>{{ name }}</span><strong>{{ count }}</strong></li>{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% set finish = stats.finish %}
+<section class="profile-panel performance-statistics" aria-labelledby="performance-statistics-title">
+  <header class="stats-heading">
+    <h2 id="performance-statistics-title">Статистика выступлений</h2>
+    <p><strong>{{ finish.count }}</strong> за всё время · <strong>{{ stats.year_count }}</strong> в {{ stats.year }} году</p>
+  </header>
+  <section aria-labelledby="finish-statistics-title">
+    <h3 id="finish-statistics-title">Точность и стабильность</h3>
+    <div class="stats-accuracy{% if stats.recent %} stats-accuracy--with-chart{% endif %}">
+      <div>
+        <p class="stats-tolerance"><strong>{{ percent(finish.within, finish.count) }}</strong><span>{{ finish.within }} из {{ finish.count }} финишей в допуске</span></p>
+        <div class="stats-distribution" aria-hidden="true">
+          {% for mark, count in (('early', finish.early), ('within', finish.within), ('late', finish.late)) %}
+          {% if count %}<span class="stats-{{ mark }}" style="flex-grow: {{ count }}"></span>{% endif %}
+          {% endfor %}
+        </div>
+        <ul class="stats-outcomes">
+          <li class="stats-early"><span>Раньше допуска</span> <strong>{{ finish.early }}</strong></li>
+          <li class="stats-late"><span>Позже допуска</span> <strong>{{ finish.late }}</strong></li>
+        </ul>
+        <dl class="stats-measures">
+          {{ finish_measure('В среднем от флага', number(finish.average_absolute) ~ ' с') }}
+          {{ finish_measure('Медиана отклонения', number(finish.median_absolute) ~ ' с', 'Половина финишей укладывается в это отклонение.') }}
+          {% set best = finish.closest %}
+          <div><dt>Самый точный финиш</dt><dd><a href="/results/{{ best.id }}" title="{{ best.event.name }}">{{ number(best.time_deviation|abs) }} с <span aria-hidden="true">↗</span></a></dd></div>
+          {{ finish_measure('Средний сдвиг', signed(finish.average_signed) ~ ' с', 'Минус — раньше флага, плюс — позже.') }}
+          {% if finish.average_excess is not none %}
+          {{ finish_measure('При выходе за допуск', number(finish.average_excess) ~ ' с', 'В среднем за ближайшей границей допуска.') }}
+          {% endif %}
+        </dl>
+      </div>
+      {% if stats.recent %}
+      <figure class="stats-recent" aria-labelledby="stats-recent-title">
+        <h4 id="stats-recent-title">Последние старты <span>· {{ stats.recent|length }}</span></h4>
+        {% if stats.recent_finish.count < finish.count %}
+        <p class="stats-caption">В допуске <strong>{{ stats.recent_finish.within }} из {{ stats.recent_finish.count }}</strong> · в среднем от флага <strong>{{ number(stats.recent_finish.average_absolute) }} с</strong></p>
+        {% endif %}
+        <div class="stats-chart">
+          <div class="stats-chart-axis" aria-hidden="true"><span>+{{ stats.chart_bound }} с</span><span>0</span><span>−{{ stats.chart_bound }} с</span></div>
+          <div class="stats-chart-plot">
+            {% for point in stats.recent %}
+            {% set race = point.result %}
+            {% set date_label = race.event.held_on.strftime('%d.%m.%Y') %}
+            {% set position = (50 - 50 * race.time_deviation / stats.chart_bound)|round(2) %}
+            {% set team = 'Медиана команды ' ~ signed(point.team_median) ~ ' с (' ~ point.team_count ~ ')' if point.team_median is not none else '' %}
+            {% set label = {'early': 'раньше допуска', 'within': 'в допуске', 'late': 'позже допуска'}[point.mark] %}
+            <a class="stats-chart-start stats-{{ point.mark }}" href="/results/{{ race.id }}"
+               style="--finish-y: {{ position }}%;{% if team %} --team-y: {{ (50 - 50 * point.team_median / stats.chart_bound)|round(2) }}%;{% endif %}"
+               data-tooltip="{{ race.event.name }} · {{ date_label }}&#10;{{ signed(race.time_deviation) }} с · {{ label }}{% if team %}&#10;{{ team }}{% endif %}"
+               aria-label="{{ race.event.name }}, {{ date_label }}, {{ signed(race.time_deviation) }} с, {{ label }}{% if team %}, {{ team }}{% endif %}">
+              <span class="stats-chart-bar" aria-hidden="true"></span>
+              {% if team %}<span class="stats-chart-team" aria-hidden="true"></span>{% endif %}
+            </a>
+            {% endfor %}
+          </div>
+          <div class="stats-chart-dates">
+            {% set first = stats.recent[0].result.event.held_on %}
+            {% set last = stats.recent[-1].result.event.held_on %}
+            <time datetime="{{ first }}">{{ first.strftime('%d.%m.%Y') }}</time>
+            {% if last != first %}<time datetime="{{ last }}">{{ last.strftime('%d.%m.%Y') }}</time>{% endif %}
+          </div>
+        </div>
+        <figcaption class="stats-caption">
+          0 — время на флаге. Цвет показывает, уложился ли финиш в допуск этого старта.
+          {% if stats.recent|selectattr('team_count')|list %}<span class="stats-team-legend"><i aria-hidden="true"></i> Медиана других пейсмейкеров на той же дистанции с тем же флагом.</span>{% endif %}
+        </figcaption>
+      </figure>
+      {% endif %}
+    </div>
+  </section>
+
+  <details class="stats-section">
+    <summary><span>Оценки и темп</span><small>Средний итог {{ number(stats.average_total_score) }} / 10</small></summary>
+    <div class="stats-section-body">
+      <dl class="stats-scores">
+        {{ score_bar('Финиш', stats.average_finish_score) }}
+        {{ score_bar('Темп', stats.pace.average_score if stats.pace else none) }}
+        {{ score_bar('Итог', stats.average_total_score) }}
+      </dl>
+      {% if stats.pace %}
+      <dl class="stats-measures">
+        {{ finish_measure('От заданного темпа', number(stats.pace.average_error) ~ ' с/км', 'Среднее абсолютное отклонение с учётом длины отрезков.') }}
+        {{ finish_measure('В допуске по темпу', percent(stats.pace.within_share, 1), 'Доля километров с пригодными отсечками, пройденных в допуске по темпу.') }}
+      </dl>
+      <p class="stats-caption">Темп оценён в {{ stats.pace.count }} из {{ finish.count }} выступлений.</p>
+      {% else %}
+      <p class="stats-caption">Для оценки темпа нужны включённый учёт отсечек и данные хотя бы по 80% дистанции.</p>
+      {% endif %}
+    </div>
+  </details>
+  <details class="stats-section">
+    <summary><span>Опыт</span><small>{{ number(stats.distance|float) }} км · {% if stats.duration >= 3600 %}{{ stats.duration // 3600 }} ч {% endif %}{{ (stats.duration // 60) % 60 }} мин</small></summary>
+    <div class="stats-section-body stats-experience">
+      <section class="stats-experience-group">
+        <h3>Дистанции</h3>
+        {{ experience_rows(stats.distances[:4], 'Дистанция') }}
+        {% if stats.distances|length > 4 %}<details class="stats-more"><summary>Ещё {{ stats.distances|length - 4 }}</summary>{{ experience_rows(stats.distances[4:], 'Дистанция') }}</details>{% endif %}
+      </section>
+      <section class="stats-experience-group">
+        <h3>Целевой темп</h3>
+        {{ experience_rows(stats.paces[:4], 'Темп') }}
+        {% if stats.paces|length > 4 %}<details class="stats-more"><summary>Ещё {{ stats.paces|length - 4 }}</summary>{{ experience_rows(stats.paces[4:], 'Темп') }}</details>{% endif %}
+      </section>
+      {{ place_counts('Города', stats.cities) }}
+      {{ place_counts('Организаторы', stats.organizers) }}
+    </div>
+  </details>
+  <p class="stats-caption stats-scope">Учитываются опубликованные выступления с подтверждённым временем. Допуск берётся из настроек каждого старта.</p>
+</section>

@@ -9,6 +9,7 @@ from pacemaker_registry.times import elapsed_seconds, format_duration, format_ta
 from pacemaker_registry.times import time_difference_seconds as _time_difference_seconds
 
 if TYPE_CHECKING:
+    from pacemaker_registry.performance_stats import PerformanceStatistics
     from pacemaker_registry.registry import ScoredResult
 
 
@@ -149,6 +150,7 @@ class PacemakerProfile:
     donation_url: str | None = None
     preferred_distances: tuple[str, ...] = ()
     is_linked: bool = False
+    statistics: 'PerformanceStatistics | None' = None
 
     @property
     def public_path(self) -> str:
