@@ -41,6 +41,7 @@ class ScoredResult:
     is_manual: bool = False
     time_source: str | None = None
     time_confirmed: bool = True
+    pacemaker_registry_hidden: bool = False
 
     @property
     def is_public(self) -> bool:

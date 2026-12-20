@@ -1,8 +1,9 @@
 """Public profiles and authenticated editing."""
 
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from psycopg import Error as PsycopgError
 from psycopg.errors import UniqueViolation
@@ -86,6 +87,10 @@ def create_profile_router(templates):
     @router.get('/pacemakers/{pacemaker_id}')
     def profile_page(request: Request, pacemaker_id: int, saved: bool = False):
         profile = _load(pacemaker_id, include_rank=True, include_statistics=True)
+        account = auth.request_account(request)
+        can_edit_profile = account is not None and account.can_edit_profile(profile.id)
+        if profile.registry_hidden and not can_edit_profile:
+            raise HTTPException(404, 'Пейсмейкер не найден.', headers={'Cache-Control': 'private, no-store'})
         notices = {
             'saved': saved,
             'review_saved': request.query_params.get('review_saved') == 'true',
@@ -97,8 +102,7 @@ def create_profile_router(templates):
             query = urlencode({name: 'true' for name, enabled in notices.items() if enabled})
             if query:
                 target += '?' + query
-            return RedirectResponse(target, status_code=301)
-        account = auth.request_account(request)
+            return RedirectResponse(target, status_code=301, headers={'Cache-Control': 'private, no-store'})
         qr_url = 'https://pacersreg.ru' + profile.public_path
         review_events = {result.event_id: result.event_name for result in profile.results
                          if result.visibility_status == EventStatus.AVAILABLE}
@@ -108,7 +112,8 @@ def create_profile_router(templates):
             reviews = list_reviews(profile.id)
         except (PsycopgError, RuntimeError):
             reviews_available = False
-        return templates.TemplateResponse(request=request, name='pacemaker.html', context={
+        return templates.TemplateResponse(request=request, name='pacemaker.html',
+            headers={'Cache-Control': 'private, no-store'}, context={
             'profile': profile, 'avatar_url': avatars.avatar_url(profile.avatar_key),
             'qr_url': qr_url, 'qr_image': profile_qr_image(qr_url),
             'reviews': reviews, 'review_events': review_events, 'reviews_available': reviews_available,
@@ -116,8 +121,21 @@ def create_profile_router(templates):
             **notices,
             'contacts': [contact_view(c) for c in profile.contacts],
             'profile_distances': PROFILE_DISTANCES,
-            'can_edit_profile': account is not None and account.can_edit_profile(pacemaker_id),
+            'can_edit_profile': can_edit_profile,
         })
+
+    @router.post('/pacemakers/{pacemaker_id}/visibility')
+    def update_visibility(request: Request, pacemaker_id: int,
+                          action: Annotated[Literal['hide', 'restore'], Form()]):
+        account = auth.require_write(request)
+        _require_profile_editor(account, pacemaker_id)
+        try:
+            updated = db.set_pacemaker_registry_hidden(pacemaker_id, account.id, action == 'hide')
+        except (PsycopgError, RuntimeError):
+            raise HTTPException(503, 'Не удалось изменить видимость профиля. Попробуйте позже.') from None
+        if not updated:
+            raise HTTPException(404, 'Пейсмейкер не найден.')
+        return RedirectResponse(f'/pacemakers/{pacemaker_id}/edit#registry-visibility', status_code=303)
 
     @router.get('/pacemakers/{pacemaker_id}/edit')
     def edit_page(request: Request, pacemaker_id: int):

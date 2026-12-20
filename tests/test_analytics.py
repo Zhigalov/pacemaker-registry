@@ -42,6 +42,7 @@ def test_save_goal_only_for_new_successful_result(monkeypatch, created):
     event = RegistryEvent(5, "Тест")
     monkeypatch.setattr(main, "save_race_result", lambda *_, **__: ResultImport(event, created))
     monkeypatch.setattr(main, "get_event", lambda _: event)
+    monkeypatch.setattr(main, "get_event_results", lambda *_, **__: ())
     client = TestClient(main.app)
     response = client.post("/results", data={"result_url": sample.source_url, "target_time": "00:49"})
     assert response.status_code == 200

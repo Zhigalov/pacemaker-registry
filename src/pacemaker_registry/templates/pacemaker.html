@@ -21,9 +21,13 @@
       <h1 id="profile-name">{{ profile.full_name }}</h1>
       {{ achievement_list(profile.achievements) }}
     </div>
-    {% if profile.rank is not none or profile.city or profile.club %}
+    {% if profile.registry_hidden or profile.rank is not none or profile.city or profile.club %}
     <div class="profile-identity-meta">
-      {% if profile.rank is not none %}<span class="pacemaker-rank">Место в общем рейтинге <strong>{{ profile.rank }}</strong></span>{% endif %}
+      {% if profile.registry_hidden %}
+        <span class="event-status event-status--hidden">Скрыт из рейтинга</span>
+      {% elif profile.rank is not none %}
+        <span class="pacemaker-rank">Место в общем рейтинге <strong>{{ profile.rank }}</strong></span>
+      {% endif %}
       {% if profile.city %}<span class="profile-location"><span aria-hidden="true">⌖</span> {{ profile.city }}</span>{% endif %}
       {% if profile.club %}<span class="profile-location"><span aria-hidden="true">◈</span> {{ profile.club }}</span>{% endif %}
     </div>

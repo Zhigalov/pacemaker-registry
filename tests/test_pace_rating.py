@@ -71,6 +71,7 @@ async def test_save_reload_event_and_finish_isolation(monkeypatch):
     finish = EventRatingConfig(left_bad=-90, left_score=6)
     events = {1: db.RegistryEvent(1, "Первое", "round", finish), 2: db.RegistryEvent(2, "Второе", "sub_minute")}
     monkeypatch.setattr(main, "get_event", events.get)
+    monkeypatch.setattr(main, "get_event_results", lambda *_, **__: ())
     def save(event_id, config, *, splits_enabled):
         event = events[event_id]
         events[event_id] = replace(event, pace_rating_config=config or event.pace_formula,
@@ -109,6 +110,7 @@ async def test_save_reload_event_and_finish_isolation(monkeypatch):
 @pytest.mark.anyio
 async def test_db_error_keeps_pace_edits_and_deleted_event_404(monkeypatch):
     monkeypatch.setattr(main, "get_event", lambda _: db.RegistryEvent(1, "Тест"))
+    monkeypatch.setattr(main, "get_event_results", lambda *_, **__: ())
     def unavailable(*_, **kwargs):
         raise RuntimeError("DB unavailable")
     monkeypatch.setattr(main, "save_event_pace_rating", unavailable)

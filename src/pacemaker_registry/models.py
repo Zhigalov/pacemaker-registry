@@ -151,6 +151,7 @@ class PacemakerProfile:
     preferred_distances: tuple[str, ...] = ()
     is_linked: bool = False
     statistics: 'PerformanceStatistics | None' = None
+    registry_hidden: bool = False
 
     @property
     def public_path(self) -> str:
@@ -238,3 +239,4 @@ class ResultDetails:
     event: RegistryEvent
     result: RegistryResult
     pacemaker_id: int
+    pacemaker_registry_hidden: bool = False

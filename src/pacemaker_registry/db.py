@@ -22,7 +22,7 @@ from pacemaker_registry.registry import score_result, _sort_pacemakers
 from pacemaker_registry.times import format_distance, normalize_target_time, target_seconds
 
 
-# The profile is public even when its performances are outside the ranking.
+# Resolve active profiles without following merged aliases in queries.
 PUBLIC_PACEMAKER = "p.merged_into_id IS NULL"
 DISPLAY_LAST_NAME = "COALESCE(p.normalized_last_name, p.last_name)"
 DISPLAY_FIRST_NAME = "COALESCE(p.normalized_first_name, p.first_name)"
@@ -63,7 +63,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
     if profile_statistics and events is None:
         event_fields += """, e.held_on, e.city, e.organizer_id,
             (SELECT name FROM organizers WHERE id = e.organizer_id) AS organizer_name"""
-    detail_fields = ", rr.pace AS actual_pace, rr.source_url, rr.time_source" if details else ""
+    detail_fields = ", rr.pace AS actual_pace, rr.source_url, rr.time_source, p.registry_hidden" if details else ""
     query = f"""SELECT rr.id, rr.distance_km, rr.target_time, rr.chip_time, rr.ideal_finish_time,
         rr.status AS result_status, rr.hidden_reason AS result_hidden_reason, rr.is_manual, rr.time_confirmed,
         {checkpoints} AS checkpoints,
@@ -96,6 +96,7 @@ def _read_results(connection, conditions=(), parameters=(), *, events=None, deta
             collect_segments=profile_statistics,
             status=ResultStatus(row['result_status']), hidden_reason=row['result_hidden_reason'],
             time_source=row.get('time_source'),
+            pacemaker_registry_hidden=row.get('registry_hidden', False),
             **{key: row[key] for key in ('pacemaker_id', 'last_name', 'first_name',
                                         'avatar_key', 'total_result_count', 'ideal_finish_time',
                                         'is_manual', 'time_confirmed')},
@@ -111,7 +112,7 @@ def get_result_details(result_id: int) -> ResultDetails | None:
         return None
     result = results[0]
     return ResultDetails(f"{result.last_name} {result.first_name}", result.source_url,
-                         result.event, result.details(), result.pacemaker_id)
+                         result.event, result.details(), result.pacemaker_id, result.pacemaker_registry_hidden)
 
 
 def update_result_target_time(result_id: int, target_time: str, previous_target_time: str, *,
@@ -172,7 +173,7 @@ def check_database() -> None:
             e.rating_config, e.pace_rating_config, e.splits_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
             p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
-            p.account_id, p.normalized_last_name, p.normalized_first_name, p.merged_into_id,
+            p.account_id, p.normalized_last_name, p.normalized_first_name, p.merged_into_id, p.registry_hidden,
             e.captain_account_id, e.status, e.hidden_reason, e.held_on, e.city, e.distance_km
             FROM race_results AS rr
             JOIN events AS e ON e.id = rr.event_id
@@ -201,7 +202,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
             f"""SELECT p.id, {PACEMAKER_NAMES}, p.motto AS about, p.avatar_key, p.contacts,
                       p.achievements, p.profile_version AS version, p.login, c.name AS city,
                       bc.name AS club, p.personal_records, p.donation_url, p.preferred_distances,
-                      p.account_id IS NOT NULL AS is_linked,
+                      p.account_id IS NOT NULL AS is_linked, p.registry_hidden,
                       EXTRACT(YEAR FROM CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::int AS competition_year
                FROM pacemakers p LEFT JOIN cities c ON c.id = p.city_id
                LEFT JOIN running_clubs bc ON bc.id = p.club_id
@@ -222,7 +223,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
             )
         public_results = [result for result in results if result.is_public and result.time_confirmed]
         recent_results = [result for result in public_results if not result.event.is_outdated]
-        if include_rank and recent_results:
+        if include_rank and recent_results and not row['registry_hidden']:
             rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
         recent = recent_performances(public_results) if include_statistics else []
         event_finishes = connection.execute(
@@ -241,6 +242,17 @@ def get_pacemaker_profile(pacemaker_id: int, *,
                             rating=pacemaker_rating(recent_results), rank=rank,
                             statistics=performance_statistics(public_results, recent, event_finishes, year)
                                        if include_statistics and public_results else None)
+
+
+def set_pacemaker_registry_hidden(pacemaker_id: int, account_id: int, hidden: bool) -> bool:
+    with connect_database() as connection:
+        return connection.execute(
+            f"""UPDATE pacemakers p SET registry_hidden = %s
+                WHERE p.id = %s AND {PUBLIC_PACEMAKER} AND EXISTS (
+                    SELECT 1 FROM accounts a WHERE a.id = %s AND (a.is_admin OR p.account_id = a.id)
+                ) RETURNING p.id""",
+            (hidden, pacemaker_id, account_id),
+        ).fetchone() is not None
 
 
 def _city_options(connection):
@@ -323,7 +335,8 @@ REGISTRY_PAGE_SIZE = 25
 
 def _load_ranked_pacemakers(connection, *, events=None) -> tuple[RegistryPacemaker, ...]:
     grouped = defaultdict(list)
-    for result in _read_results(connection, (_recent_event('e'), 'rr.time_confirmed'), events=events):
+    for result in _read_results(connection, (_recent_event('e'), 'rr.time_confirmed', 'NOT p.registry_hidden'),
+                                events=events):
         grouped[result.pacemaker_id].append(result)
     pacemakers = []
     for pid, performances in grouped.items():

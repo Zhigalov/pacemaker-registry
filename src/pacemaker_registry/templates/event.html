@@ -50,7 +50,7 @@
     {% if event.is_public %}
     <div class="competition-links">
       {% if can_edit_event %}<a class="quiet-link" href="#event-settings">Настройки</a>{% endif %}
-      <a class="quiet-link competition-results" href="{{ '#team' if event.is_outdated else '/?event_id=' ~ event.id }}">Результаты <span aria-hidden="true">→</span></a>
+      <a class="quiet-link competition-results" href="#team">Результаты <span aria-hidden="true">→</span></a>
     </div>
     {% endif %}
   </nav>
@@ -93,7 +93,7 @@
   {% endfor %}
 </ol>
 {% endif %}
-{% if event.is_outdated or event.status == 'hidden' %}
+{% if event.is_public or event.status == 'hidden' %}
   {% if event.is_outdated %}<p class="event-note">Соревнование старше года. Результаты доступны в истории выступлений.</p>{% endif %}
   {% include '_draft_team.html' %}
 {% endif %}

@@ -121,4 +121,14 @@
   {% endif %}
   <div class="profile-form-actions"><button class="button button--primary" type="submit">Сохранить профиль</button><a class="button" href="/pacemakers/{{ profile.id }}">Отмена</a></div>
 </form>
+<section class="profile-form-section" id="registry-visibility" aria-labelledby="registry-visibility-title">
+  <h2 id="registry-visibility-title">Видимость профиля</h2>
+  <p>{{ 'Профиль скрыт из рейтинга.' if profile.registry_hidden else 'Профиль открыт для всех.' }}
+    В соревнованиях имя и результаты видны даже при скрытом профиле.</p>
+  <form method="post" action="/pacemakers/{{ profile.id }}/visibility">
+    <button class="button" type="submit" name="action" value="{{ 'restore' if profile.registry_hidden else 'hide' }}">
+      {{ 'Вернуть в рейтинг' if profile.registry_hidden else 'Скрыть из рейтинга' }}
+    </button>
+  </form>
+</section>
 {% endblock %}

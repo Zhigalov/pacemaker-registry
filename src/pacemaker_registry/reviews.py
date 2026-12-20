@@ -68,25 +68,39 @@ def _write_comment(connection, pacemaker_id, event_id, author_key, comment):
     )
 
 
+def _require_review_profile(connection, pacemaker_id, account_id):
+    profile = connection.execute(
+        f"""SELECT 1 FROM pacemakers p
+            WHERE p.id = %s AND {db.PUBLIC_PACEMAKER} AND (
+                NOT p.registry_hidden OR EXISTS (
+                    SELECT 1 FROM accounts a WHERE a.id = %s AND (a.is_admin OR p.account_id = a.id)
+                )
+            ) FOR SHARE OF p""",
+        (pacemaker_id, account_id),
+    ).fetchone()
+    if not profile:
+        raise HTTPException(404, 'Пейсмейкер не найден.')
+
+
 def _save_review(pacemaker_id, event_id, token, account_id, score, comment):
-    """Return whether text changed, or None if the profile or competition is unavailable."""
+    """Return whether text changed, or None if the competition is unavailable."""
     guest = 'guest:' + sha256(token.encode('ascii')).hexdigest()
     author_key = f'account:{account_id}' if account_id is not None else guest
     with db.connect_database() as connection:
-        row = connection.execute(f"""
+        _require_review_profile(connection, pacemaker_id, account_id)
+        row = connection.execute("""
             INSERT INTO pacemaker_reviews (pacemaker_id, event_id, author_key, account_id, score)
             SELECT %s, %s, %s, %s, %s
-            FROM pacemakers p
-            WHERE p.id = %s AND {db.PUBLIC_PACEMAKER} AND (%s::bigint IS NULL OR EXISTS (
+            WHERE %s::bigint IS NULL OR EXISTS (
                 SELECT 1 FROM race_results rr JOIN events e ON e.id = rr.event_id
-                WHERE rr.pacemaker_id = p.id AND rr.event_id = %s AND e.status = 'available'
+                WHERE rr.pacemaker_id = %s AND rr.event_id = %s AND e.status = 'available'
                   AND rr.status = 'available'
-            ))
+            )
             ON CONFLICT (pacemaker_id, event_id, author_key) DO UPDATE
             SET score = EXCLUDED.score, updated_at = now()
             RETURNING comment
         """, (pacemaker_id, event_id, author_key, account_id, score,
-              pacemaker_id, event_id, event_id)).fetchone()
+              event_id, pacemaker_id, event_id)).fetchone()
         if row is None:
             return None
         # The upsert holds the row lock, so repeated submissions cannot both publish the same text.
@@ -140,13 +154,14 @@ def save_review(
     return response
 
 
-def _update_comment(pacemaker_id, event_id, author_id, comment):
+def _update_comment(pacemaker_id, event_id, account_id, author_id, comment):
     if not 0 < pacemaker_id <= MAX_DB_ID:
         raise HTTPException(404, 'Пейсмейкер не найден.')
     event_id = event_id or None
     author_key = f'account:{author_id}'
     try:
         with db.connect_database() as connection:
+            _require_review_profile(connection, pacemaker_id, account_id)
             previous = connection.execute("""
                 SELECT comment FROM pacemaker_reviews
                 WHERE pacemaker_id = %s AND event_id IS NOT DISTINCT FROM %s
@@ -174,12 +189,13 @@ def edit_review_comment(
     event_id: Annotated[int, Form(ge=0, le=MAX_DB_ID)],
     comment: Annotated[str, Form(min_length=1, max_length=1000)],
 ):
-    if auth.require_write(request).id != author_id:
+    account = auth.require_write(request)
+    if account.id != author_id:
         raise HTTPException(403, 'Редактировать комментарий может только его автор.')
     comment = comment.strip()
     if not comment:
         raise HTTPException(422, 'Введите текст комментария.')
-    return _update_comment(pacemaker_id, event_id, author_id, comment)
+    return _update_comment(pacemaker_id, event_id, account.id, author_id, comment)
 
 
 @router.post('/pacemakers/{pacemaker_id}/reviews/remove-comment')
@@ -191,4 +207,4 @@ def remove_review_comment(
     account = auth.require_write(request)
     if account.id != author_id and not account.is_admin:
         raise HTTPException(403, 'Удалять комментарий может его автор или администратор.')
-    return _update_comment(pacemaker_id, event_id, author_id, None)
+    return _update_comment(pacemaker_id, event_id, account.id, author_id, None)

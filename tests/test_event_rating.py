@@ -101,6 +101,7 @@ async def test_event_save_reload_and_isolation(monkeypatch):
     events = {1: RegistryEvent(1, "Когалым", "sub_minute"),
               2: RegistryEvent(2, "Москва", "round")}
     monkeypatch.setattr("pacemaker_registry.main.get_event", events.get)
+    monkeypatch.setattr("pacemaker_registry.main.get_event_results", lambda *_, **__: ())
     def save(event_id, config):
         events[event_id] = replace(events[event_id], rating_config=config)
         return True
@@ -129,6 +130,7 @@ async def test_event_save_reload_and_isolation(monkeypatch):
 @pytest.mark.anyio
 async def test_save_failure_keeps_edits(monkeypatch):
     monkeypatch.setattr("pacemaker_registry.main.get_event", lambda _: RegistryEvent(1, "Забег", "round"))
+    monkeypatch.setattr("pacemaker_registry.main.get_event_results", lambda *_, **__: ())
     def unavailable(*_):
         raise RuntimeError("DB unavailable")
     monkeypatch.setattr("pacemaker_registry.main.save_event_rating", unavailable)
@@ -176,8 +178,8 @@ async def test_events_list_links_to_settings_and_participants(monkeypatch):
         assert response.status_code == 200
         assert 'data-rating-widget' not in response.text
         assert 'href="/events/1"' in response.text
-        assert 'href="/?event_id=1"' in response.text
-        assert 'href="/?event_id=3"' not in response.text
+        assert 'href="/events/1#team"' in response.text
+        assert 'href="/events/3#team"' not in response.text
         assert 'Результат добавлял' not in response.text
         assert 'Результатов: 12' in response.text
         assert 'Результатов: 0' in response.text

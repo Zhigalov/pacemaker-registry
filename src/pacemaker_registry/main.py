@@ -204,9 +204,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         is_admin = _is_admin(request)
         can_change_organizer = is_admin and event.is_public
         city_choices = get_event_city_options() if draft_settings else ()
-        team_results = get_event_results(event, include_hidden=is_admin) if (
-            (not event.is_public or event.is_outdated) and not draft_settings
-        ) else ()
+        team_results = get_event_results(event, include_hidden=is_admin) if not draft_settings else ()
         siblings = get_sibling_distances(event, auth.request_account(request)) if event.source_event_id else ()
         in_workflow = event.status in (EventStatus.DRAFT, EventStatus.PENDING_REVIEW)
         moderation = get_latest_moderation(event.id) if in_workflow else None

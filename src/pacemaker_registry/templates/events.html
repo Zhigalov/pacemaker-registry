@@ -71,7 +71,7 @@
         </div>
         <div class="event-preview-tiles">
           {% if event.result_count %}
-          <a class="event-preview-tile event-preview-count" href="{% if not event.is_public or event.is_outdated %}/events/{{ event.id }}#team{% else %}/?event_id={{ event.id }}{% endif %}"
+          <a class="event-preview-tile event-preview-count" href="/events/{{ event.id }}#team"
              aria-label="Участники: {{ event.participant_count }}. Результатов: {{ event.result_count }}"
              title="Результатов: {{ event.result_count }}">
             <span>Участники</span><strong>{{ event.participant_count }}</strong>

@@ -54,6 +54,80 @@ def save_published_result(result, target_time):
     return db.save_race_result(result, target_time).created
 
 
+def test_hidden_pacemaker_profile_stays_in_event_team(database, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry.main import app
+
+    migrate.migrate()
+    event = db.save_race_result(sample(athlete_name='Иванов Иван'), '00:50').event
+    result, = db.get_event_results(event)
+    db.save_race_result(sample(athlete_name='Петров Пётр', chip_time='00:50:40'), '00:50')
+    with database() as connection:
+        owner_id, captain_id, admin_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin)
+               VALUES ('owner', false), ('captain', false), ('admin', true) RETURNING id"""
+        )]
+        connection.execute("UPDATE events SET captain_account_id = %s WHERE id = %s", (captain_id, event.id))
+        connection.execute("UPDATE pacemakers SET account_id = %s, login = 'ivanov' WHERE id = %s",
+                           (owner_id, result.pacemaker_id))
+
+    owner = auth.SignedInAccount(owner_id, 'owner', None, pacemaker_id=result.pacemaker_id)
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    actor = None
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    monkeypatch.setattr(auth, 'oauth_settings', lambda: ('test-client', 'http://test'))
+    client = TestClient(app, follow_redirects=False, headers={'origin': 'http://test'})
+
+    profile_url = f'/pacemakers/{result.pacemaker_id}'
+    result_url = f'/results/{result.id}'
+    event_url = f'/events/{event.id}'
+    visibility_url = profile_url + '/visibility'
+    assert 'Иванов Иван' in client.get('/?q=Иванов').text
+    assert client.post(visibility_url, data={'action': 'hide'}).status_code == 401
+    actor = captain
+    assert client.post(visibility_url, data={'action': 'hide'}).status_code == 403
+    assert not db.set_pacemaker_registry_hidden(result.pacemaker_id, captain.id, True)
+
+    actor = owner
+    assert 'Скрыть из рейтинга' in client.get(profile_url + '/edit').text
+    assert client.post(visibility_url, data={'action': 'hide'},
+                       headers={'origin': 'https://other.example'}).status_code == 403
+    hidden = client.post(visibility_url, data={'action': 'hide'})
+    assert hidden.status_code == 303
+    assert hidden.headers['location'] == profile_url + '/edit#registry-visibility'
+    assert 'Вернуть в рейтинг' in client.get(profile_url + '/edit').text
+    assert 'Скрыт из рейтинга' in client.get(profile_url).text
+    assert db.get_pacemaker_profile(result.pacemaker_id, include_rank=True).rank is None
+
+    actor = captain
+    assert client.get(profile_url).status_code == 404
+    assert client.post(visibility_url, data={'action': 'restore'}).status_code == 403
+    actor = None
+    assert client.get('/p/ivanov').status_code == client.get(profile_url).status_code == 404
+    for query in ('', '?q=Иванов', f'?fragment=true&event_id={event.id}'):
+        assert 'Иванов Иван' not in client.get('/' + query).text
+    assert db.load_registry().result_count == 1
+    team = client.get(event_url)
+    assert team.status_code == 200 and 'Иванов Иван' in team.text
+    assert f'href="{result_url}"' in team.text and '00:49:55' in team.text
+    detail = client.get(result_url)
+    assert detail.status_code == 200 and 'Иванов Иван' in detail.text
+    assert f'href="{profile_url}"' not in detail.text
+    assert f'href="{event_url}#team"' in detail.text
+    assert client.post(profile_url + '/reviews', data={'score': 5}).status_code == 404
+
+    actor = admin
+    assert client.get('/p/ivanov').status_code == 200
+    assert client.post(visibility_url, data={'action': 'restore'}).status_code == 303
+    assert client.post(visibility_url, data={'action': 'hide'}).status_code == 303
+    actor = owner
+    assert client.post(visibility_url, data={'action': 'restore'}).status_code == 303
+    actor = None
+    assert client.get('/p/ivanov').status_code == 200
+    assert db.load_registry().result_count == 2
+
+
 def test_schema_can_adopt_existing_installation_without_data_loss(database):
     with database() as connection:
         connection.execute((migrate.MIGRATIONS_DIR / '0001_baseline.sql').read_text())
@@ -79,6 +153,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0027_manual_results.sql',
         '0028_event_organizers.sql',
         '0029_backfill_event_organizers.sql',
+        '0030_pacemaker_registry_visibility.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -253,7 +328,8 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
 
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
     assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql', '0027_manual_results.sql',
-                                 '0028_event_organizers.sql', '0029_backfill_event_organizers.sql']
+                                 '0028_event_organizers.sql', '0029_backfill_event_organizers.sql',
+                                 '0030_pacemaker_registry_visibility.sql']
     assert migrate.migrate() == []
     long = db.get_event(public)
     short = db.get_event_for_import(sample(source_event_id=long.source_event_id))

@@ -26,8 +26,10 @@
     {% if event.target_time_type %}<span>Флаг · {{ 'саб-минута' if event.target_time_type == 'sub_minute' else 'ровное время' }}</span>{% endif %}
   </p>
   <nav class="result-links" aria-label="Ссылки по выступлению">
+    {% if not details.pacemaker_registry_hidden or (signed_in_account and signed_in_account.can_edit_profile(details.pacemaker_id)) %}
     <a class="quiet-link" href="/pacemakers/{{ details.pacemaker_id }}">Профиль пейсера</a>
-    {% if event.is_public %}<a class="quiet-link" href="/?event_id={{ event.id }}">Команда старта</a>{% endif %}
+    {% endif %}
+    {% if event.is_public %}<a class="quiet-link" href="/events/{{ event.id }}#team">Команда старта</a>{% endif %}
     {% if source_event_url %}<a class="quiet-link" href="{{ source_event_url }}" target="_blank" rel="noopener noreferrer">Старт у организатора <span aria-hidden="true">↗</span></a>{% endif %}
     {% if source_url %}<a class="quiet-link" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Результат у организатора <span aria-hidden="true">↗</span></a>{% endif %}
   </nav>
