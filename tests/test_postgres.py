@@ -1065,7 +1065,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
 
 
-def test_profile_statistics_use_official_results_event_tolerances_and_team_flag(database):
+def test_profile_statistics_use_official_results_event_tolerances_and_distance_median(database):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app
 
@@ -1080,9 +1080,17 @@ def test_profile_statistics_use_official_results_event_tolerances_and_team_flag(
     for name, chip, flag in (
         ('Пейсер Первый', '49:51', '00:50'),
         ('Пейсер Второй', '50:03', '00:50'),
-        ('Пейсер Третий', '56:00', '00:55'),
+        ('Пейсер Третий', '54:30', '00:55'),
     ):
         db.save_race_result(replace(first, athlete_name=name, chip_time=chip, source_participant_id=str(uuid4())), flag)
+    db.save_race_result(replace(first, athlete_name='Пейсер Другой', distance_km='21.1',
+                                chip_time='01:45:00', source_participant_id=str(uuid4())), '01:40')
+    hidden_source = str(uuid4())
+    db.save_race_result(replace(first, athlete_name='Пейсер Скрытый', chip_time='55:00',
+                                source_participant_id=hidden_source), '00:50')
+    with database() as connection:
+        connection.execute("""UPDATE race_results SET status = 'hidden', hidden_reason = 'Ошибка'
+                              WHERE source_participant_id = %s""", (hidden_source,))
     for index, chip, held in (
         (2, '49:45', date(year, 2, 10)),
         (3, '50:00', date(year - 2, 2, 10)),
@@ -1115,10 +1123,10 @@ def test_profile_statistics_use_official_results_event_tolerances_and_team_flag(
     assert [point.result.event.held_on for point in stats.recent] == sorted(
         point.result.event.held_on for point in stats.recent)
     first_point = next(point for point in stats.recent if point.result.id == result.id)
-    assert (first_point.team_count, first_point.team_median) == (2, -3)
+    assert (first_point.event_count, first_point.event_median) == (4, -16)
     page = TestClient(app).get(f'/pacemakers/{result.pacemaker_id}').raise_for_status().text
     assert '2 из 4 финишей в допуске' in page and '16,5 с' in page
-    assert 'Медиана команды −3 с (2)' in page
+    assert 'Медиана по дистанции −16 с · результатов 4' in page
     assert '6,8 с/км' in page and '20%' in page
 
 

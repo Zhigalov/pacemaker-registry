@@ -98,14 +98,14 @@
             {% set race = point.result %}
             {% set date_label = race.event.held_on.strftime('%d.%m.%Y') %}
             {% set position = (50 - 50 * race.time_deviation / stats.chart_bound)|round(2) %}
-            {% set team = 'Медиана команды ' ~ signed(point.team_median) ~ ' с (' ~ point.team_count ~ ')' if point.team_median is not none else '' %}
+            {% set comparison = 'Медиана по дистанции ' ~ signed(point.event_median) ~ ' с · результатов ' ~ point.event_count %}
             {% set label = {'early': 'раньше допуска', 'within': 'в допуске', 'late': 'позже допуска'}[point.mark] %}
             <a class="stats-chart-start stats-{{ point.mark }}" href="/results/{{ race.id }}"
-               style="--finish-y: {{ position }}%;{% if team %} --team-y: {{ (50 - 50 * point.team_median / stats.chart_bound)|round(2) }}%;{% endif %}"
-               data-tooltip="{{ race.event.name }} · {{ date_label }}&#10;{{ signed(race.time_deviation) }} с · {{ label }}{% if team %}&#10;{{ team }}{% endif %}"
-               aria-label="{{ race.event.name }}, {{ date_label }}, {{ signed(race.time_deviation) }} с, {{ label }}{% if team %}, {{ team }}{% endif %}">
+               style="--finish-y: {{ position }}%; --team-y: {{ (50 - 50 * point.event_median / stats.chart_bound)|round(2) }}%;"
+               data-tooltip="{{ race.event.name }} · {{ date_label }}&#10;{{ signed(race.time_deviation) }} с · {{ label }}&#10;{{ comparison }}"
+               aria-label="{{ race.event.name }}, {{ date_label }}, {{ signed(race.time_deviation) }} с, {{ label }}, {{ comparison }}">
               <span class="stats-chart-bar" aria-hidden="true"></span>
-              {% if team %}<span class="stats-chart-team" aria-hidden="true"></span>{% endif %}
+              <span class="stats-chart-team" aria-hidden="true"></span>
             </a>
             {% endfor %}
           </div>
@@ -118,7 +118,7 @@
         </div>
         <figcaption class="stats-caption">
           0 — время на флаге. Цвет показывает, уложился ли финиш в допуск этого старта.
-          {% if stats.recent|selectattr('team_count')|list %}<span class="stats-team-legend"><i aria-hidden="true"></i> Медиана других пейсмейкеров на той же дистанции с тем же флагом.</span>{% endif %}
+          <span class="stats-team-legend"><i aria-hidden="true"></i> Медиана финишных отклонений на дистанции. У каждого пейсмейкера отсчёт от своего флага.</span>
         </figcaption>
       </figure>
       {% endif %}

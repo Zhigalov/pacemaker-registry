@@ -225,10 +225,10 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         if include_rank and recent_results:
             rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
         recent = recent_performances(public_results) if include_statistics else []
-        peers = connection.execute(
-            """SELECT event_id, distance_km, target_time, chip_time FROM race_results
-               WHERE event_id = ANY(%s) AND pacemaker_id <> %s AND status = 'available' AND time_confirmed""",
-            (sorted({result.event.id for result in recent}), pacemaker_id),
+        event_finishes = connection.execute(
+            """SELECT event_id, target_time, chip_time FROM race_results
+               WHERE event_id = ANY(%s) AND status = 'available' AND time_confirmed""",
+            (sorted({result.event.id for result in recent}),),
         ).fetchall() if recent else ()
     achievements = tuple(row['achievements'])
     if with_results:
@@ -239,7 +239,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
                             rating=pacemaker_rating(recent_results), rank=rank,
-                            statistics=performance_statistics(public_results, recent, peers, year)
+                            statistics=performance_statistics(public_results, recent, event_finishes, year)
                                        if include_statistics and public_results else None)
 
 

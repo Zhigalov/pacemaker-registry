@@ -108,21 +108,20 @@ def recent_performances(results: list[ScoredResult]) -> list[ScoredResult]:
 class RecentFinish:
     result: ScoredResult
     mark: str
-    team_median: float | None
-    team_count: int
+    event_median: float
+    event_count: int
 
 
-def _recent_finishes(recent: list[ScoredResult], peer_rows) -> tuple[RecentFinish, ...]:
-    peers = defaultdict(list)
-    for event_id, distance, flag, chip in peer_rows:
-        target = target_seconds(flag)
-        peers[(event_id, distance, target)].append(elapsed_seconds(chip) - target)
+def _recent_finishes(recent: list[ScoredResult], event_finishes) -> tuple[RecentFinish, ...]:
+    deviations = defaultdict(list)
+    for event_id, flag, chip in event_finishes:
+        deviations[event_id].append(elapsed_seconds(chip) - target_seconds(flag))
     points = []
     for result in recent:
-        group = peers[(result.event.id, result.distance, result.target_seconds)]
+        group = deviations[result.event.id]
         excess = outside_tolerance(result)
         mark = 'early' if excess < 0 else 'late' if excess > 0 else 'within'
-        points.append(RecentFinish(result, mark, median(group) if group else None, len(group)))
+        points.append(RecentFinish(result, mark, median(group), len(group)))
     return tuple(points)
 
 
@@ -150,15 +149,15 @@ def _start_counts(values) -> tuple[tuple[str, int], ...]:
     return tuple(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0].casefold())))
 
 
-def performance_statistics(results: list[ScoredResult], recent: list[ScoredResult], peer_rows,
+def performance_statistics(results: list[ScoredResult], recent: list[ScoredResult], event_finishes,
                            year: int) -> PerformanceStatistics:
     distances = defaultdict(list)
     paces = defaultdict(list)
     for result in results:
         distances[result.distance].append(result)
         paces[_pace_band(result)].append(result)
-    points = _recent_finishes(recent, peer_rows)
-    largest_deviation = max((max(abs(point.result.time_deviation), abs(point.team_median or 0))
+    points = _recent_finishes(recent, event_finishes)
+    largest_deviation = max((max(abs(point.result.time_deviation), abs(point.event_median))
                              for point in points), default=0)
     return PerformanceStatistics(
         finish=_finish_statistics(results), year=year,
