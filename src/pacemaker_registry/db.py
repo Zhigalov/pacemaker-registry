@@ -424,6 +424,7 @@ def load_registry(
     page_size: int = REGISTRY_PAGE_SIZE,
     *,
     city_id: int | None = None,
+    linked_only: bool = False,
 ) -> Registry:
     with connect_database() as connection:
         # All queries must see the same results and formulas during concurrent saves.
@@ -449,9 +450,16 @@ def load_registry(
         selected_city_id = city_id if any(cid == city_id for cid, _ in cities) else None
 
         matching_pacers = None
+        profile_conditions = []
+        profile_params = []
         if selected_city_id is not None:
+            profile_conditions.append('city_id = %s')
+            profile_params.append(selected_city_id)
+        if linked_only:
+            profile_conditions.append('account_id IS NOT NULL')
+        if profile_conditions:
             matching_pacers = {pid for pid, in connection.execute(
-                'SELECT id FROM pacemakers WHERE city_id = %s', (selected_city_id,),
+                'SELECT id FROM pacemakers WHERE ' + ' AND '.join(profile_conditions), profile_params,
             )}
         search = ' '.join(search.split())
         if search:

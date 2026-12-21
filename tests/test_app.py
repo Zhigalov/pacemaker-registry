@@ -58,7 +58,7 @@ async def test_home_page_is_rendered(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "pacemaker_registry.main.load_registry",
-        lambda event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None: registry,
+        lambda event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None, linked_only=False: registry,
     )
 
     async with AsyncClient(
@@ -166,7 +166,7 @@ async def test_card_distinguishes_missing_pace_from_zero(monkeypatch):
 @pytest.mark.anyio
 async def test_home_filters_ignore_legacy_include_splits(monkeypatch) -> None:
     requested = []
-    def fake_load_registry(event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None):
+    def fake_load_registry(event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None, linked_only=False):
         requested.append(event_id)
         return Registry((), 1, 0, events=(RegistryEvent(2, "Марафон"),),
                         selected_event_id=event_id)
@@ -468,7 +468,7 @@ async def test_readiness_reports_database_failure(monkeypatch) -> None:
 async def test_distance_selection_switching_combination_and_validation(monkeypatch):
     from decimal import Decimal
     requested = []
-    def load(event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None):
+    def load(event_id=None, min_events=1, distance_km=None, search="", page=1, *, city_id=None, linked_only=False):
         requested.append((event_id, min_events, distance_km))
         return Registry((), 0, 0, events=(RegistryEvent(2, 'Марафон'),),
             selected_event_id=event_id, min_events=min_events,
@@ -499,7 +499,7 @@ async def test_name_search_url_clear_and_empty_state_preserve_other_filters(monk
     import re
     from urllib.parse import parse_qs, urlsplit
     calls = []
-    def load(event_id=None, min_events=1, distance_km=None, search='', page=1, *, city_id=None):
+    def load(event_id=None, min_events=1, distance_km=None, search='', page=1, *, city_id=None, linked_only=False):
         calls.append(search)
         return Registry((), 0, 0, events=(RegistryEvent(2, 'Забег'),), selected_event_id=event_id,
             min_events=min_events, distances=('10',),

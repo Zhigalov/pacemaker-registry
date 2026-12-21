@@ -2543,3 +2543,40 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     assert 'Иванов' in fragment.text and 'Виктор' not in fragment.text and 'Глеб' not in fragment.text
     assert f'city_id={city_id}' in fragment.text
     assert 'Место <strong>3</strong>' in fragment.text
+
+
+def test_registry_linked_profiles_filter_and_navigation(database, monkeypatch):
+    from functools import partial
+    from html import unescape
+
+    from fastapi.testclient import TestClient
+
+    from pacemaker_registry import main
+
+    migrate.migrate()
+    for name in ('Иванов Андрей', 'Иванов Борис', 'Иванов Виктор'):
+        assert save_published_result(sample(athlete_name=name), '00:50')
+    with database() as connection:
+        connection.execute("INSERT INTO accounts (yandex_user_id) VALUES ('Андрей'), ('Борис')")
+        connection.execute("""UPDATE pacemakers p SET account_id = a.id
+                              FROM accounts a WHERE a.yandex_user_id = p.first_name""")
+    all_pacers = db.load_registry().pacemakers
+    linked_pacers = db.load_registry(linked_only=True).pacemakers
+    assert len(all_pacers) == 3
+    assert linked_pacers == tuple(p for p in all_pacers if p.full_name != 'Иванов Виктор')
+    assert db.load_registry(linked_only=True, search='Виктор').pacemakers == ()
+
+    monkeypatch.setattr(main, 'load_registry', partial(db.load_registry, page_size=1))
+    client = TestClient(main.app)
+    assert 'name="linked_only" value="true" data-registry-filter checked' not in client.get('/').text
+    page = client.get('/', params={'linked_only': 'true', 'q': 'Иванов'})
+    assert page.status_code == 200
+    assert 'name="linked_only" value="true" data-registry-filter checked' in page.text
+    assert 'Фильтры применены' in page.text
+    next_url = unescape(re.search(r'href="([^"]+)" data-next-page', page.text).group(1))
+    clear_url = unescape(re.search(r'class="registry-search-clear" href="([^"]+)"', page.text).group(1))
+    assert 'linked_only=true' in next_url and 'linked_only=true' in clear_url
+    fragment = client.get(next_url + '&fragment=true')
+    assert fragment.status_code == 200 and linked_pacers[1].full_name in fragment.text
+    result_url = unescape(re.search(r'href="(/results/[^"]+)"', fragment.text).group(1))
+    assert 'linked_only=true' in result_url

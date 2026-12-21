@@ -143,6 +143,7 @@ def home(
             filters.event_id or None, min_events=filters.min_events,
             distance_km=filters.distance_km, search=filters.q, page=page,
             city_id=filters.city_id or None,
+            linked_only=filters.linked_only,
         )
         if not fragment and filters.event_id and registry.selected_event_id is None:
             event = get_event(filters.event_id)
