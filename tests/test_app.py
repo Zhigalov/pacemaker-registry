@@ -90,7 +90,9 @@ async def test_home_page_is_rendered(monkeypatch) -> None:
     assert "05:24 /км" not in response.text
     assert "05:23 /км" not in response.text
     assert 'class="result-event"' not in response.text
-    assert '<strong class="annual-rank">#1</strong>' in response.text
+    assert '<span>Место</span>' in response.text
+    assert response.text.index('<strong class="annual-rank">#1</strong>') < response.text.index('class="pacemaker-avatar"')
+    assert '<strong>91,20</strong> / 100 →' in response.text
     assert 'aria-label="Место 1. Рейтинг 91,20 из 100.' in response.text
     assert 'href="/pacemakers/1#rating"' in response.text
     assert 'annual-component' not in response.text

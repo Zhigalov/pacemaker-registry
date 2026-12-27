@@ -885,8 +885,8 @@ tbody tr:hover { background: var(--surface-subtle); }
 .registry-columns,
 .pacemaker-row {
   display: grid;
-  grid-template-columns: 13.5rem minmax(0, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: 3rem 14rem minmax(0, 1fr);
+  gap: 1rem;
 }
 
 .registry-columns {
@@ -899,6 +899,9 @@ tbody tr:hover { background: var(--surface-subtle); }
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
+.registry-columns span:first-child, .annual-rank { text-align: center; }
+.annual-rank { align-self: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .pacemaker-row {
   align-items: stretch;
@@ -914,7 +917,7 @@ tbody tr:hover { background: var(--surface-subtle); }
 .achievement-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .achievement-tooltip { position: absolute; bottom: calc(100% + .35rem); left: 0; z-index: 5; width: max-content; max-width: min(17rem, 68vw); padding: .5rem .65rem; border-radius: .6rem; background: var(--ink); color: #fff; font-size: .75rem; line-height: 1.4; box-shadow: 0 .3rem 1rem var(--shadow); visibility: hidden; pointer-events: none; }
 .achievement-badge:hover .achievement-tooltip, .achievement-badge:focus-visible .achievement-tooltip { visibility: visible; }
-.pacemaker-profile .achievement-list { margin-top: .35rem; gap: .25rem; }
+.pacemaker-profile .achievement-list { margin-top: .4rem; gap: .375rem; }
 .pacemaker-profile .achievement-icon { width: 1.375rem; height: 1.375rem; border-radius: .4rem; }
 
 .pacemaker-row:last-child {
@@ -922,6 +925,7 @@ tbody tr:hover { background: var(--surface-subtle); }
 }
 
 .pacemaker-profile {
+  grid-column: 2;
   display: flex;
   align-items: center;
   gap: 0.8rem;
@@ -1273,12 +1277,17 @@ div.result-summary:hover { transform: none; box-shadow: none; }
   }
 
   .pacemaker-row {
-    grid-template-columns: 1fr;
-    gap: 0.9rem;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    gap: .9rem .65rem;
     padding: 1rem;
   }
 
+  .annual-rank { font-size: .875rem; }
+  .pacemaker-profile > div { flex: 1; min-width: 0; }
+  .pacemaker-profile .achievement-tooltip { max-width: min(17rem, 100%); }
+
   .results-strip {
+    grid-column: 1 / -1;
     grid-auto-columns: min(18rem, calc(100vw - 3.5rem));
     margin-right: -1rem;
     padding-right: 1rem;

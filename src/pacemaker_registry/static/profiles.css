@@ -336,19 +336,16 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
 /* Annual score in the registry and the full breakdown in the profile header. */
 .annual-link {
   display: inline-block;
-  margin-top: .3rem;
-  padding: .35rem .4rem;
-  border-radius: .5rem;
-  background: var(--accent-soft);
+  margin-top: .25rem;
+  padding-block: .15rem;
   color: var(--muted);
   text-decoration: none;
-  font-size: .8rem;
+  font-size: .85rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.annual-link strong { color: var(--accent); }
-.annual-rank { margin-right: .15rem; padding-right: .375rem; border-right: 1px solid var(--muted); }
-.annual-link:hover, .annual-link:focus-visible { background: var(--accent-selected); }
+.annual-link strong { color: var(--accent); font-size: .95rem; }
+.annual-link:hover, .annual-link:focus-visible { text-decoration: underline; text-underline-offset: .2em; }
 .annual-rating {
   grid-column: 1 / -1;
   min-width: 0;
