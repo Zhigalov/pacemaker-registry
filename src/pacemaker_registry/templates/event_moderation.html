@@ -1,17 +1,19 @@
 {% extends "_admin_support_layout.html" %}
 {% block title %}Заявка №{{ entry.id }} — Реестр пейсмейкеров{% endblock %}
-{% block head %}
-{{ super() }}
-{% if can_import_team %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
-{% endblock %}
 {% block content %}
 <section class="support-shell section-stack">
   <header class="event-heading">
     <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.decided_at or entry.withdrawn_at else 'open' }}">← Входящие</a>
     <h1>{{ event.name }}</h1>
     <p>Заявка №{{ entry.id }} · {{ entry.submitted_by_login }} · {{ entry.created_at.strftime('%d.%m.%Y') }}{% if not entry.decided_at and not entry.withdrawn_at %} · На модерации{% endif %}</p>
-    <a class="quiet-link" href="/events/{{ event.id }}">Открыть соревнование →</a>
+    <div class="result-links">
+      <a class="quiet-link" href="/events/{{ event.id }}">Открыть соревнование →</a>
+      {% if not entry.withdrawn_at and not entry.decided_at and event.status == 'pending_review' %}
+      <a class="button draft-save" href="/events/{{ event.id }}?edit_review={{ entry.id }}">Редактировать</a>
+      {% endif %}
+    </div>
   </header>
+  {% if saved %}<p class="event-success" role="status">Изменения сохранены.</p>{% endif %}
   {% if delivery == 'sent' %}<p class="event-success" role="status">Уведомление отправлено в Telegram.</p>{% endif %}
   {% if delivery == 'failed' %}<p class="error-message" role="alert">Уведомление не отправилось. Попробуйте ещё раз.</p>{% endif %}
   <section class="event-editor support-message">
@@ -36,7 +38,10 @@
     {% if entry.reason %}<p class="support-text">{{ entry.reason }}</p>{% endif %}
   </section>
   {% else %}
-  {% with team_title='Добавленные результаты' %}{% include '_draft_team.html' %}{% endwith %}
+  <section class="event-editor draft-team">
+    <h2>Добавленные результаты <span>{{ team_results | length }}</span></h2>
+    {% include '_event_team_list.html' %}
+  </section>
   <section class="event-editor moderation-decision">
     <form method="post" action="/admin/support/moderation/{{ entry.id }}/decision">
       <button class="button button--primary" name="action" value="approve">Одобрить и опубликовать</button>

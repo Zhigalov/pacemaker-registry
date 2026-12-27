@@ -14,7 +14,7 @@ if (manualForm) {
 
   function updateEventFields() {
     showFields('[data-new-event]', eventSelect.value === '0');
-    const distance = eventSelect.selectedOptions[0]?.dataset.distance;
+    const distance = eventSelect.dataset.distance || eventSelect.selectedOptions?.[0]?.dataset.distance;
     distanceInput.readOnly = Boolean(distance);
     distanceInput.value = distance || newDistance;
   }

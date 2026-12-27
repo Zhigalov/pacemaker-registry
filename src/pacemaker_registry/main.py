@@ -115,7 +115,7 @@ install_error_handlers(app, templates)
 
 from pacemaker_registry.admin import create_admin_router
 from pacemaker_registry import support
-from pacemaker_registry.moderation import create_moderation_router, result_redirect
+from pacemaker_registry.moderation import ReviewEditor, create_moderation_router, result_redirect
 from pacemaker_registry.manual_results import create_manual_results_router
 from pacemaker_registry.profile_routes import create_profile_router
 from pacemaker_registry.profile_linking import create_profile_link_router
@@ -199,13 +199,7 @@ def _require_event_editor(account, event):
         raise HTTPException(403, "Настройки доступны капитану этого соревнования или администратору.")
 
 
-def _can_import_team(request, event):
-    return (event.is_draft and _can_edit_event(request, event)) or (
-        event.status == EventStatus.PENDING_REVIEW and _is_admin(request)
-    )
-
-
-def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
+def _event_response(request, event, *, review=None, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
                     manual_match=None, organizer_input=None):
@@ -220,7 +214,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         if splits_enabled is None:
             splits_enabled = event.splits_enabled
             # Enabling splits explicitly saves the pace formula, disabling sets the flag to false.
-            if draft_settings and splits_enabled and event.pace_rating_config is None:
+            if draft_settings and not review and splits_enabled and event.pace_rating_config is None:
                 splits_enabled = any(
                     result.score.splits_rating is not None
                     and result.time_confirmed
@@ -235,6 +229,8 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         # A failed suggestion lookup should still allow editing the other event settings.
         organizer_choices = ()
     pending = moderation and not (moderation["decided_at"] or moderation["withdrawn_at"])
+    if review and (not pending or moderation["id"] != review.id or event.status != EventStatus.PENDING_REVIEW):
+        raise HTTPException(409, "Заявка уже изменена. Обновите страницу.")
     if draft_settings and moderation and not pending:
         if body is None:
             body = moderation["body"]
@@ -244,10 +240,10 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
         request=request, name="event.html",
         context={
             "event": event, "can_edit_event": (
-                (event.is_public or event.is_draft) and _can_edit_event(request, event)
+                (event.is_public or event.is_draft or review is not None) and _can_edit_event(request, event)
             ),
             "team_results": team_results,
-            "can_import_team": _can_import_team(request, event),
+            "review": review,
             "siblings": siblings,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
             "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
@@ -323,10 +319,10 @@ def events_page(request: Request, status: EventStatus | Literal["all", "current"
 
 
 @app.get("/events/{event_id}", response_class=HTMLResponse)
-def event_page(request: Request, event_id: int, saved: bool = False,
+def event_page(request: Request, event_id: int, review: ReviewEditor, saved: bool = False,
                notice: Literal["added", "duplicate", "draft", "submitted", "published", "withdrawn", "result_removed",
                                "organizer_saved", "reports_saved"] | None = None):
-    return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice)
+    return _event_response(request, _load_event_or_404(request, event_id), saved=saved, notice=notice, review=review)
 
 
 @app.post("/events/{event_id}/reports")
@@ -388,18 +384,18 @@ def update_event_visibility(request: Request, event_id: int,
 
 
 @app.get("/events/{event_id}/draft", response_class=HTMLResponse)
-def draft_settings_page(request: Request, event_id: int, notice: Literal["draft"] | None = None):
+def draft_settings_page(request: Request, event_id: int, review: ReviewEditor, notice: Literal["draft"] | None = None):
     event = _load_event_or_404(request, event_id)
-    if not event.is_draft:
+    if not event.is_draft and not review:
         return RedirectResponse(f"/events/{event_id}", status_code=303)
-    return _event_response(request, event, notice=notice, draft_settings=True)
+    return _event_response(request, event, notice=notice, draft_settings=True, review=review)
 
 
-def _require_draft_editor(request, event_id):
+def _require_draft_editor(request, event_id, review=None):
     account = auth.require_write(request)
     event = _load_event_or_404(request, event_id)
     _require_event_editor(account, event)
-    if not event.is_draft:
+    if not event.is_draft and not review:
         raise HTTPException(409, "Удаление доступно только в черновике.")
     return account
 
@@ -417,24 +413,25 @@ def delete_draft(request: Request, event_id: int, confirm: Annotated[Literal["ye
 
 
 @app.post("/events/{event_id}/draft/results/{result_id}/delete")
-def remove_draft_result(request: Request, event_id: int, result_id: int,
+def remove_draft_result(request: Request, event_id: int, result_id: int, review: ReviewEditor,
                         confirm: Annotated[Literal["yes"], Form()]):
-    account = _require_draft_editor(request, event_id)
+    account = _require_draft_editor(request, event_id, review)
     try:
-        deleted = delete_draft_result(event_id, result_id, account.id)
+        deleted = delete_draft_result(event_id, result_id, account.id, review=review)
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось удалить результат. Попробуйте позже.") from error
     if not deleted:
-        raise HTTPException(409, "Результат уже изменился или отсутствует в черновике.")
-    return RedirectResponse(f"/events/{event_id}?notice=result_removed#team", status_code=303)
+        raise HTTPException(409, "Не удалось удалить результат. Обновите состав команды.")
+    edit = f"&edit_review={review.id}" if review else ""
+    return RedirectResponse(f"/events/{event_id}?notice=result_removed{edit}#team", status_code=303)
 
 
 @app.post("/events/{event_id}/draft")
-async def update_draft(request: Request, event_id: int):
+async def update_draft(request: Request, event_id: int, review: ReviewEditor):
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
-    if not event.is_draft:
+    if not event.is_draft and not review:
         raise HTTPException(409, "Редактировать можно только черновик.")
     values = pace_values = enabled = target_time_type = error = None
     metadata = {}
@@ -446,6 +443,8 @@ async def update_draft(request: Request, event_id: int):
         async with request.form(max_files=support.MAX_FILES, max_fields=27,
                                 max_part_size=support.MAX_FORM_FIELD_BYTES) as fields:
             action = fields.get("action")
+            if review and action != "save":
+                raise HTTPException(409, "Решение о публикации принимается в заявке.")
             if action not in ("save", "publish", "submit"):
                 raise ValueError("Выберите действие.")
             if (action == "publish" and not account.is_admin) or (action == "submit" and account.is_admin):
@@ -463,7 +462,7 @@ async def update_draft(request: Request, event_id: int):
             if selected_type not in (None, "sub_minute", "round"):
                 raise ValueError("Некорректный тип времени на флаге.")
             target_time_type = selected_type
-            if action != "save" and target_time_type is None:
+            if (review or action != "save") and target_time_type is None:
                 raise ValueError("Выберите тип времени на флаге.")
             if action == "submit":
                 support.validate_message_text(body)
@@ -491,7 +490,7 @@ async def update_draft(request: Request, event_id: int):
             save_event_draft, event.id, account, target_time_type,
             action=action, config=config, pace_config=pace_config, splits_enabled=enabled,
             held_on=held_on, city=city, organizer=metadata.get("organizer", event.organizer_name),
-            body=body, finish_guidance=finish_guidance, images=images,
+            body=body, finish_guidance=finish_guidance, images=images, review=review,
         )
     except StarletteHTTPException as exception:
         if exception.status_code != 400:
@@ -504,10 +503,12 @@ async def update_draft(request: Request, event_id: int):
     if error:
         return await run_in_threadpool(_event_response, request, event, values=values, pace_values=pace_values,
                                        splits_enabled=enabled, target_time_type=target_time_type, error=error,
-                                       draft_settings=True, draft_metadata=metadata, status_code=status_code, body=body[:support.MAX_TEXT],
+                                       draft_settings=True, draft_metadata=metadata, review=review, status_code=status_code, body=body[:support.MAX_TEXT],
                                        finish_guidance=finish_guidance[:support.MAX_TEXT])
     if not updated:
-        raise HTTPException(409, "Черновик уже изменён. Обновите страницу.")
+        raise HTTPException(409, "Соревнование уже изменено. Обновите страницу.")
+    if review:
+        return RedirectResponse(f"/admin/support/moderation/{review.id}?saved=true", status_code=303)
     if review_id is not None:
         await run_in_threadpool(support._notify, review_id, moderation=True)
         return RedirectResponse(f"/events/{event_id}?notice=submitted", status_code=303)
@@ -585,26 +586,29 @@ def _load_result_or_404(request: Request, result_id: int):
 REPORT_MAX_LENGTH = 2000
 
 
-def _result_response(request, details, filters, *,
+def _result_response(request, details, filters, *, review=None,
                      target_time=None, ideal_finish_time=None, error=None, saved=False, status_code=200,
                      report_error=None, report_input=None):
     source_url, source_event_url = _result_source_links(details.source_url)
     stored_ideal = details.result.ideal_finish_time
     displayed_ideal = format_target_time(stored_ideal) if stored_ideal and not details.result.is_dnf else ""
     account = auth.request_account(request)
+    if review and review.event_id != details.event.id:
+        raise HTTPException(409, "Выступление не относится к этой заявке.")
+    edit = f"?edit_review={review.id}" if review else ""
     return templates.TemplateResponse(
         request=request, name="result.html",
         context={
             "details": details, "result": details.result, "event": details.event,
             "can_edit_event": (
-                (details.event.is_public or details.event.is_draft)
+                (details.event.is_public or details.event.is_draft or review is not None)
                 and details.result.status == ResultStatus.AVAILABLE and _can_edit_event(request, details.event)
             ),
             "source_url": source_url, "source_event_url": source_event_url,
             "finish_config": asdict(details.event.formula),
             "pace_config": asdict(details.event.pace_formula),
-            "back_url": f"/events/{details.event.id}#team" if not details.event.is_public or details.event.is_outdated else filters.url(),
-            "edit_url": filters.url(f"/results/{details.result.id}/target-time"),
+            "back_url": f"/events/{details.event.id}{edit}#team" if not details.event.is_public or details.event.is_outdated else filters.url(),
+            "edit_url": filters.url(f"/results/{details.result.id}/target-time", **({"edit_review": review.id} if review else {})),
             "target_time_value": details.result.target_time_display if target_time is None else target_time,
             "ideal_finish_time_display": displayed_ideal,
             "ideal_finish_time_value": displayed_ideal if ideal_finish_time is None else ideal_finish_time,
@@ -624,11 +628,11 @@ def _result_response(request, details, filters, *,
 @app.get("/results/{result_id}", response_class=HTMLResponse)
 def result_page(
     request: Request, result_id: int,
-    filters: Filters,
+    filters: Filters, review: ReviewEditor,
     saved: bool = False,
 ):
     return _result_response(request, _load_result_or_404(request, result_id),
-                            filters, saved=saved)
+                            filters, saved=saved, review=review)
 
 
 @app.post("/results/{result_id}/report", response_class=HTMLResponse)
@@ -674,7 +678,7 @@ def update_result_visibility(request: Request, result_id: int,
 
 @app.post("/results/{result_id}/target-time", response_class=HTMLResponse)
 def edit_result_target_time(
-    request: Request, result_id: int,
+    request: Request, result_id: int, review: ReviewEditor,
     target_time: Annotated[str, Form(max_length=20)],
     previous_target_time: Annotated[str, Form(max_length=20)],
     filters: Filters,
@@ -686,7 +690,7 @@ def edit_result_target_time(
     account = auth.require_write(request)
     details = _load_result_or_404(request, result_id)
     _require_event_editor(account, details.event)
-    if details.event.status not in (EventStatus.AVAILABLE, EventStatus.DRAFT) or details.result.status == ResultStatus.HIDDEN:
+    if (not review and details.event.status not in (EventStatus.AVAILABLE, EventStatus.DRAFT)) or details.result.status == ResultStatus.HIDDEN:
         raise HTTPException(409, "Результат пока недоступен для редактирования.")
     target_time = target_time.strip()
     if edit_ideal or ideal_finish_time is not None:
@@ -696,7 +700,7 @@ def edit_result_target_time(
         target_time = normalize_target_time(target_time, minutes_seconds=minutes_seconds)
     except ValueError as error:
         return _result_response(
-            request, details, filters, target_time=target_time, ideal_finish_time=ideal_finish_time,
+            request, details, filters, review=review, target_time=target_time, ideal_finish_time=ideal_finish_time,
             error=str(error), status_code=422,
         )
     if ideal_finish_time:
@@ -704,27 +708,29 @@ def edit_result_target_time(
             ideal_finish_time = normalize_target_time(ideal_finish_time, minutes_seconds=minutes_seconds)
         except ValueError:
             return _result_response(
-                request, details, filters, target_time=format_target_time(target_time), ideal_finish_time=ideal_finish_time,
+                request, details, filters, review=review, target_time=format_target_time(target_time), ideal_finish_time=ideal_finish_time,
                 error="Укажите идеальное время финиша в формате ММ:СС или ЧЧ:ММ:СС.", status_code=422,
             )
     try:
         updated = update_result_target_time(
             result_id, target_time, previous_target_time, ideal_finish_time=ideal_finish_time,
-            previous_ideal_finish_time=previous_ideal_finish_time or None,
+            previous_ideal_finish_time=previous_ideal_finish_time or None, review=review,
         )
     except (PsycopgError, RuntimeError):
         return _result_response(
-            request, details, filters, target_time=format_target_time(target_time),
+            request, details, filters, review=review, target_time=format_target_time(target_time),
             ideal_finish_time=format_target_time(ideal_finish_time) if ideal_finish_time else ideal_finish_time,
             error="Не удалось сохранить время. Проверьте текущее значение и попробуйте ещё раз.", status_code=503,
         )
     if not updated:
         details = _load_result_or_404(request, result_id)
         return _result_response(
-            request, details, filters,
+            request, details, filters, review=review,
             error="Время уже изменено в другой вкладке. Проверьте текущие значения и повторите изменение.",
             status_code=409,
         )
+    if review:
+        return RedirectResponse(f"/events/{review.event_id}?edit_review={review.id}#team", status_code=303)
     return RedirectResponse(filters.url(f"/results/{result_id}", saved='true'), status_code=303)
 
 
@@ -745,7 +751,7 @@ def _add_response(request, *, result_url="", result=None, event=None, published_
     )
 
 
-async def _preview_result(request: Request, result_url: str, *, team_event=None) -> HTMLResponse:
+async def _preview_result(request: Request, result_url: str, *, team_event=None, review=None) -> HTMLResponse:
     result = event = error = None
     manual_match = None
     status_code = 200
@@ -760,7 +766,9 @@ async def _preview_result(request: Request, result_url: str, *, team_event=None)
                     return _add_response(request, result_url=result_url, published_event=event)
                 return _add_response(request, result_url=result_url,
                                      error="Соревнование недоступно для добавления.", status_code=403)
-            if event and event.status == EventStatus.PENDING_REVIEW and not _is_admin(request):
+            if event and event.status == EventStatus.PENDING_REVIEW and not review:
+                if _is_admin(request):
+                    raise ValueError("Соревнование на модерации. Откройте его по ссылке выше и нажмите «Редактировать».")
                 raise ValueError("Соревнование на модерации. Добавление результатов пока недоступно.")
             if event and event.status == EventStatus.HIDDEN:
                 raise ValueError("Восстановите соревнование перед добавлением результатов.")
@@ -781,7 +789,7 @@ async def _preview_result(request: Request, result_url: str, *, team_event=None)
     if error:
         result = None
     if team_event is not None:
-        return await run_in_threadpool(_event_response, request, team_event, result=result,
+        return await run_in_threadpool(_event_response, request, team_event, result=result, review=review,
                                        result_url=result_url, error=error, status_code=status_code, manual_match=manual_match)
     return _add_response(request, result_url=result_url, result=result, event=event,
                          error=error, status_code=status_code, manual_match=manual_match)
@@ -797,26 +805,25 @@ async def add_result(
 
 @app.post("/events/{event_id}/preview-result", response_class=HTMLResponse)
 async def preview_team_result(
-    request: Request, event_id: int,
+    request: Request, event_id: int, review: ReviewEditor,
     result_url: Annotated[str, Form(min_length=1, max_length=500)],
 ):
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
-    if not _can_import_team(request, event):
+    if not event.is_draft and not review:
         raise HTTPException(409, "Добавление участников на этой странице недоступно.")
-    return await _preview_result(request, result_url, team_event=event)
+    return await _preview_result(request, result_url, team_event=event, review=review)
 
 
 @app.post("/results", response_class=HTMLResponse)
 async def save_result(
-    request: Request,
+    request: Request, review: ReviewEditor,
     result_url: Annotated[str, Form(min_length=1, max_length=500)],
     target_time: Annotated[str, Form(max_length=20)],
     target_time_format: Annotated[Literal["duration"] | None, Form()] = None,
     event_id: Annotated[int | None, Form(gt=0)] = None,
     complete_manual_id: Annotated[int | None, Form(gt=0, lt=2**63)] = None,
-    expect_pending: Annotated[bool, Form()] = False,
 ) -> HTMLResponse:
     account = auth.require_write(request)
     event = None
@@ -827,8 +834,8 @@ async def save_result(
         target_time = normalize_target_time(target_time, minutes_seconds=target_time_format == "duration")
         result = await load_race_result(result_url)
         completion = {"complete_manual_id": complete_manual_id} if complete_manual_id is not None else {}
-        if expect_pending:
-            completion["expect_pending"] = True
+        if review:
+            completion["review"] = review
         saved = await run_in_threadpool(save_race_result, result, target_time, account, event_id=event_id, **completion)
     except EventAccessError as exception:
         if not exception.event.is_public:
@@ -843,9 +850,9 @@ async def save_result(
     except (PsycopgError, RuntimeError):
         error, status_code = "Не удалось сохранить результат. Попробуйте ещё раз.", 503
     else:
-        return result_redirect(saved, from_team=event_id is not None)
-    if event and _can_import_team(request, event):
-        return await run_in_threadpool(_event_response, request, event, error=error,
+        return result_redirect(saved, from_team=event_id is not None, review=review)
+    if event and (event.is_draft or review):
+        return await run_in_threadpool(_event_response, request, event, error=error, review=review,
                                        result_url=result_url, status_code=status_code)
     return _add_response(request, result_url=result_url, event=event, error=error, status_code=status_code)
 

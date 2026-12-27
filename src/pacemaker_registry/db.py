@@ -165,7 +165,29 @@ def set_event_reports_enabled(event_id: int, account_id: int, enabled: bool) -> 
         ).fetchone() is not None
 
 
+@dataclass(frozen=True, slots=True)
+class ReviewEdit:
+    id: int
+    event_id: int
+    admin_id: int
+
+
+def _lock_review_edit(connection, review, event_id, account_id):
+    """Serialize moderator changes with decisions, withdrawal and resubmission."""
+    if review.event_id != event_id or review.admin_id != account_id:
+        return False
+    return connection.execute(
+        """SELECT e.id FROM events e JOIN event_moderation m ON m.event_id = e.id
+           JOIN accounts a ON a.id = %s AND a.is_admin
+           WHERE e.id = %s AND e.status = 'pending_review' AND m.id = %s
+             AND m.decided_at IS NULL AND m.withdrawn_at IS NULL
+           FOR UPDATE OF e FOR SHARE OF a""",
+        (account_id, event_id, review.id),
+    ).fetchone() is not None
+
+
 def update_result_target_time(result_id: int, target_time: str, previous_target_time: str, *,
+                              review: ReviewEdit | None = None,
                               ideal_finish_time: str | None = None,
                               previous_ideal_finish_time: str | None = None) -> bool:
     """Refuse to overwrite concurrently edited finish settings."""
@@ -175,10 +197,15 @@ def update_result_target_time(result_id: int, target_time: str, previous_target_
     with connect_database() as connection:
         # Import, flag edits and submission share the event lock.
         event = connection.execute(
-            """SELECT e.status FROM events e JOIN race_results rr ON rr.event_id = e.id
+            """SELECT e.status, e.id FROM events e JOIN race_results rr ON rr.event_id = e.id
                WHERE rr.id = %s FOR UPDATE OF e""", (result_id,),
         ).fetchone()
-        if event is None or event[0] not in (EventStatus.AVAILABLE, EventStatus.DRAFT):
+        if event is None:
+            return False
+        if review:
+            if not _lock_review_edit(connection, review, event[1], review.admin_id):
+                return False
+        elif event[0] not in (EventStatus.AVAILABLE, EventStatus.DRAFT):
             return False
         return connection.execute(
             """UPDATE race_results SET target_time = %s,
@@ -516,7 +543,6 @@ class EventAccessError(PermissionError):
 class ResultImport:
     event: RegistryEvent
     created: bool
-    moderation_id: int | None = None
 
 
 def check_result_event(result: RaceResult, event: RegistryEvent):
@@ -593,7 +619,7 @@ def _infer_event_organizer(connection, result):
 
 
 def save_race_result(result: RaceResult, target_time: str, account=None, *, event_id=None,
-                     complete_manual_id=None, expect_pending=False) -> ResultImport:
+                     complete_manual_id=None, review: ReviewEdit | None = None) -> ResultImport:
     """Create a draft for a web import and serialize writes by competition."""
     target_time = normalize_target_time(target_time)
     last_name, first_name = _split_athlete_name(result.athlete_name)
@@ -603,6 +629,8 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
     manual = isinstance(result, ManualResult)
 
     with connect_database() as connection:
+        if review and (not account or not account.is_admin or event_id != review.event_id):
+            raise PermissionError("Проверьте доступ к заявке.")
         if manual:
             if not account or not connection.execute(
                 'SELECT id FROM accounts WHERE id = %s AND (%s OR is_admin) FOR SHARE',
@@ -633,22 +661,11 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         if account is not None and not account.can_edit_event(event):
             raise EventAccessError(event)
         check_result_event(result, event)
-        if expect_pending and event.status != EventStatus.PENDING_REVIEW:
-            raise ValueError("Соревнование больше не на модерации. Обновите страницу заявки.")
-        moderation_id = None
-        if event.status == EventStatus.PENDING_REVIEW:
-            if not account or not account.is_admin:
-                raise ValueError("Состав команды можно изменить после завершения модерации.")
-            # The event row stays locked against approval, rejection and withdrawal.
-            review = connection.execute(
-                """SELECT m.id FROM event_moderation m
-                   JOIN accounts a ON a.id = %s AND a.is_admin
-                   WHERE m.event_id = %s AND m.decided_at IS NULL AND m.withdrawn_at IS NULL
-                   FOR SHARE OF a""", (account.id, event.id),
-            ).fetchone()
-            if not review:
-                raise PermissionError("Заявка недоступна для добавления участников.")
-            moderation_id = review[0]
+        if review:
+            if not _lock_review_edit(connection, review, event.id, account.id):
+                raise ValueError("Заявка уже изменена. Обновите страницу.")
+        elif event.status == EventStatus.PENDING_REVIEW:
+            raise ValueError("Состав команды можно изменить после завершения модерации.")
         if event.status == EventStatus.HIDDEN:
             raise ValueError("Восстановите соревнование перед добавлением результатов.")
         if event.distance_km is None:
@@ -669,7 +686,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                     """SELECT 1 FROM race_results WHERE id = %s AND event_id = %s AND source_participant_id = %s""",
                     (complete_manual_id, event.id, result.source_participant_id),
                 ).fetchone():
-                    return ResultImport(event, False, moderation_id)
+                    return ResultImport(event, False)
                 if not match or complete_manual_id != match[0]:
                     raise ValueError("Найдена ручная запись. Откройте предпросмотр, чтобы дополнить её из протокола.")
                 if connection.execute(
@@ -683,7 +700,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                     (result.source_participant_id, result.source_url, bool(checkpoints), result.chip_time,
                      Jsonb(checkpoints), result.chip_time, result.pace, result.is_dnf, match[0]),
                 )
-                return ResultImport(_attach_import_source(connection, event, result), True, moderation_id)
+                return ResultImport(_attach_import_source(connection, event, result), True)
         pacemaker_id = result.pacemaker_id if manual else None
         if pacemaker_id is not None:
             row = connection.execute(
@@ -705,7 +722,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         if manual and connection.execute(
             'SELECT 1 FROM race_results WHERE event_id = %s AND pacemaker_id = %s', (event.id, pacemaker_id),
         ).fetchone():
-            return ResultImport(event, False, moderation_id)
+            return ResultImport(event, False)
         inserted = connection.execute(
             """INSERT INTO race_results (pacemaker_id, event_id, source_participant_id, source_url,
                       distance_km, chip_time, pace, target_time, checkpoints, is_manual, time_source, time_confirmed, is_dnf)
@@ -725,7 +742,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                 raise ValueError("Этот результат уже добавлен к другому соревнованию.")
         elif not manual:
             event = _attach_import_source(connection, event, result)
-        return ResultImport(event, inserted is not None, moderation_id)
+        return ResultImport(event, inserted is not None)
 
 
 def _attach_import_source(connection, event, result):
@@ -856,7 +873,7 @@ def get_event_for_import(result: RaceResult, account=None) -> RegistryEvent | No
         return _find_import_event(connection, result, account)
 
 
-def manual_result_choices(account):
+def manual_result_choices(account, review: ReviewEdit | None = None):
     with connect_database() as connection:
         pacemakers = connection.execute(
             f"""SELECT p.id, {PACEMAKER_NAMES} FROM pacemakers p WHERE {PUBLIC_PACEMAKER}
@@ -866,12 +883,17 @@ def manual_result_choices(account):
                 ORDER BY lower({DISPLAY_LAST_NAME}), lower({DISPLAY_FIRST_NAME}), p.id""",
             (account.is_admin, account.id, account.id),
         ).fetchall()
+        if review:
+            event = _get_event(connection, review.event_id)
+            if not (account.is_admin and account.id == review.admin_id and event
+                    and event.status == EventStatus.PENDING_REVIEW):
+                return pacemakers, (), _event_city_options(connection)
+            return pacemakers, (event,), _event_city_options(connection)
         events = tuple(_event_from_row(row) for row in _read_rows(connection,
-            f"""SELECT {EVENT_FIELDS} FROM events e
-                WHERE (e.status IN ('available', 'draft') AND e.captain_account_id = %s)
-                   OR (%s AND e.status IN ('available', 'draft', 'pending_review'))
+            f"""SELECT {EVENT_FIELDS} FROM events e WHERE e.status IN ('available', 'draft')
+                AND (%s OR captain_account_id = %s)
                 ORDER BY COALESCE(e.held_on, e.created_at::date) DESC, lower(e.name), e.id""",
-            (account.id, account.is_admin),
+            (account.is_admin, account.id),
         ))
         return pacemakers, events, _event_city_options(connection)
 
@@ -966,24 +988,28 @@ def save_event_organizer(event_id: int, admin_id: int, organizer: str) -> bool:
 
 
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
-                     held_on, city, organizer, body='', finish_guidance='', images=()):
+                     held_on, city, organizer, body='', finish_guidance='', images=(), review: ReviewEdit | None = None):
     organizer = _event_organizer_name(organizer)
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
     with connect_database() as connection:
+        if review:
+            if action != 'save' or not account.is_admin or not _lock_review_edit(connection, review, event_id, account.id):
+                return False, None
+            status = EventStatus.PENDING_REVIEW
         updated = connection.execute(
             """UPDATE events e SET target_time_type = %s, status = %s,
                       rating_config = %s, pace_rating_config = COALESCE(%s, pace_rating_config), splits_enabled = %s,
                       held_on = %s, city = %s
                FROM accounts a
-               WHERE e.id = %s AND e.status = 'draft' AND a.id = %s
+               WHERE e.id = %s AND e.status = %s AND a.id = %s
                AND (a.is_admin OR (e.captain_account_id = a.id AND %s <> 'publish'))
                AND EXISTS (SELECT 1 FROM race_results rr WHERE rr.event_id = e.id)
                RETURNING COALESCE(NULLIF(a.yandex_login, ''), 'Аккаунт №' || a.id::text)""",
             (target_time_type, status,
              Jsonb(asdict(config)) if config is not None else None,
              Jsonb(asdict(pace_config)) if pace_config is not None else None, splits_enabled,
-             held_on, city, event_id, account.id, action),
+             held_on, city, event_id, EventStatus.PENDING_REVIEW if review else EventStatus.DRAFT, account.id, action),
         ).fetchone()
         if not updated:
             return False, None
@@ -1030,9 +1056,16 @@ def delete_event_draft(event_id, account_id):
         return True
 
 
-def delete_draft_result(event_id, result_id, account_id):
+def delete_draft_result(event_id, result_id, account_id, *, review: ReviewEdit | None = None):
     with connect_database() as connection:
-        if not _lock_editable_draft(connection, event_id, account_id):
+        if review:
+            if not _lock_review_edit(connection, review, event_id, account_id):
+                return False
+            if not connection.execute(
+                'SELECT 1 FROM race_results WHERE event_id = %s AND id <> %s LIMIT 1', (event_id, result_id),
+            ).fetchone():
+                return False
+        elif not _lock_editable_draft(connection, event_id, account_id):
             return False
         return connection.execute(
             'DELETE FROM race_results WHERE event_id = %s AND id = %s RETURNING id', (event_id, result_id),

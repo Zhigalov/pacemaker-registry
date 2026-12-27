@@ -1,7 +1,7 @@
 """Administrator review of submitted competitions."""
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Form, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from psycopg import Error as PsycopgError, IsolationLevel
 
@@ -11,13 +11,30 @@ from pacemaker_registry.models import EventStatus
 URL = '/admin/support/moderation'
 
 
-def result_redirect(saved: db.ResultImport, *, from_team: bool):
+def review_editor(request: Request, edit_review: Annotated[int | None, Query(gt=0, lt=2**63)] = None):
+    if edit_review is None:
+        return None
+    account = auth.require_account(request)
+    support._require_admin(account)
+    with db.connect_database() as conn:
+        row = conn.execute(
+            """SELECT m.event_id FROM event_moderation m JOIN events e ON e.id = m.event_id
+               WHERE m.id = %s AND m.decided_at IS NULL AND m.withdrawn_at IS NULL
+                 AND e.status = 'pending_review'""", (edit_review,),
+        ).fetchone()
+    if not row or ('event_id' in request.path_params and str(row[0]) != str(request.path_params['event_id'])):
+        raise HTTPException(409, 'Заявка уже закрыта или недоступна.')
+    return db.ReviewEdit(edit_review, row[0], account.id)
+
+
+ReviewEditor = Annotated[db.ReviewEdit | None, Depends(review_editor)]
+
+
+def result_redirect(saved: db.ResultImport, *, from_team: bool, review: db.ReviewEdit | None):
     notice = 'added' if saved.created else 'duplicate'
-    if saved.moderation_id is not None:
-        return RedirectResponse(f'{URL}/{saved.moderation_id}?notice={notice}#team',
-                                status_code=303, headers=support.PRIVATE)
-    anchor = '#team' if saved.event.is_draft and from_team else ''
-    return RedirectResponse(f'/events/{saved.event.id}?notice={notice}{anchor}', status_code=303)
+    edit = f'&edit_review={review.id}' if review else ''
+    anchor = '#team' if from_team and (saved.event.is_draft or review) else ''
+    return RedirectResponse(f'/events/{saved.event.id}?notice={notice}{edit}{anchor}', status_code=303)
 
 
 def _lock_pending_event(conn, request_id):
@@ -67,7 +84,7 @@ def create_moderation_router(templates):
 
     @router.get(URL + '/{request_id}')
     def detail(request: Request, request_id: support.RequestId, delivery: Literal['sent', 'failed'] | None = None,
-               notice: Literal['added', 'duplicate'] | None = None):
+               saved: bool = False):
         support._require_admin(auth.require_account(request))
         with db.connect_database() as conn:
             conn.isolation_level = IsolationLevel.REPEATABLE_READ
@@ -86,8 +103,7 @@ def create_moderation_router(templates):
             else:
                 team = ()
         return templates.TemplateResponse(request=request, name='event_moderation.html', headers=support.PRIVATE,
-            context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery, 'notice': notice,
-                     'can_import_team': event.status == EventStatus.PENDING_REVIEW,
+            context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery, 'saved': saved,
                      'notifications_enabled': support._telegram_settings() is not None})
 
     @router.get(URL + '/{request_id}/images/{position}')

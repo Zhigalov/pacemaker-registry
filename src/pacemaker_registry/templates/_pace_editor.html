@@ -1,5 +1,5 @@
-{% set pace_tag = 'section' if event.is_draft else 'form' %}
-<{{ pace_tag }} class="event-editor pace-editor" id="pace-rating"{% if not event.is_draft %} action="/events/{{ event.id }}/pace-rating" method="post"{% endif %} data-pace-rating>
+{% set pace_tag = 'section' if draft_settings else 'form' %}
+<{{ pace_tag }} class="event-editor pace-editor" id="pace-rating"{% if not draft_settings %} action="/events/{{ event.id }}/pace-rating" method="post"{% endif %} data-pace-rating>
   <div class="pace-editor-heading">
     <div>
       <h2>Оценка за темп на отрезках</h2>
@@ -11,7 +11,7 @@
         <input type="checkbox" name="splits_enabled" value="true" data-splits-toggle aria-controls="pace-settings" aria-describedby="splits-status"{% if splits_enabled %} checked{% endif %}>
         Учитывать отсечки
       </label>
-      {% if not event.is_draft %}<button class="button button--primary" type="submit">Сохранить темп</button>{% endif %}
+      {% if not draft_settings %}<button class="button button--primary" type="submit">Сохранить темп</button>{% endif %}
     </div>
   </div>
   <fieldset id="pace-settings" class="pace-settings" aria-label="Шкала оценки темпа"{% if not splits_enabled %} disabled inert{% endif %}>

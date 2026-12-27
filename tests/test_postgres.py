@@ -2385,7 +2385,7 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     assert db.load_registry(event_id=event_id).result_count == 2
 
 
-def test_admin_adds_missing_participants_without_reopening_draft(database, admin_session, monkeypatch):
+def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_session, monkeypatch):
     from fastapi.testclient import TestClient
     from pacemaker_registry import main
     from pacemaker_registry.models import EventStatus
@@ -2418,42 +2418,77 @@ def test_admin_adds_missing_participants_without_reopening_draft(database, admin
     monkeypatch.setattr(main, 'load_race_result', load_result)
     client = TestClient(main.app, follow_redirects=False)
     link = {'result_url': extra.source_url}
-    form = dict(link, event_id=event.id, target_time='00:50', expect_pending='true')
+    form = dict(link, event_id=event.id, target_time='00:50')
+    edit = f'?edit_review={review_id}'
+    settings = page + '/draft' + edit
+    payload = {'action': 'save', 'city': 'Казань', 'organizer': 'Другой клуб', 'target_time_type': 'round',
+               'splits_enabled': 'true', **asdict(EventRatingConfig(left_good=-11)), **asdict(PaceRatingConfig())}
     assert 'preview-result' not in client.get(page).text
+    assert 'edit_review' not in client.get(page).text
     assert client.get('/add', params=link).status_code == 422
     assert client.post('/results', data=form).status_code == 422
     assert client.get(manual + '&dnf=true').status_code == 404
-    with pytest.raises(PermissionError):
-        db.save_race_result(extra, '00:50', replace(captain, is_admin=True), event_id=event.id)
+    assert client.get(page + edit).status_code == client.get(settings).status_code == 403
+    assert client.post(settings, data=payload).status_code == 403
+    assert client.post('/results' + edit, data=form).status_code == 403
+    assert client.get('/add/manual' + edit).status_code == 403
+    with pytest.raises(ValueError, match='уже изменена'):
+        db.save_race_result(extra, '00:50', replace(captain, is_admin=True), event_id=event.id,
+                            review=db.ReviewEdit(review_id, event.id, captain.id))
 
     actor = admin
     for path in (page, inbox):
         html = client.get(path).text
-        assert f'action="{page}/preview-result"' in html and manual in html
+        assert f'href="{page}{edit}">Редактировать</a>' in html
+        assert 'preview-result' not in html and 'Добавить вручную' not in html
         assert 'Удалить результат' not in html and 'Перейти к настройкам' not in html
-    assert 'Добавить результат' in client.get('/add', params=link).text
-    assert client.post(page + '/preview-result', data={'result_url': sample().source_url}).status_code == 422
-    preview = client.post(page + '/preview-result', data=link)
-    assert 'name="expect_pending" value="true"' in preview.text
+    assert client.get('/add', params=link).status_code == 422
+    assert client.post('/results', data=form).status_code == 422
+    assert client.get(f'/events/{event.id + 1}' + edit).status_code == 409
+    editor = client.get(page + edit).text
+    assert f'action="{page}/preview-result{edit}"' in editor and manual in editor
+    assert f'href="{settings}"' in editor and 'Удалить черновик' not in editor
+    assert client.post(page + '/preview-result' + edit, data={'result_url': sample().source_url}).status_code == 422
+    preview = client.post(page + '/preview-result' + edit, data=link)
+    assert f'action="/results{edit}"' in preview.text
     assert 'Второй Пейсмейкер' in preview.text and f'name="event_id" value="{event.id}"' in preview.text
-    assert client.post('/results', data=form).headers['location'] == inbox + '?notice=added#team'
-    assert client.post('/results', data=form).headers['location'] == inbox + '?notice=duplicate#team'
-    assert 'На модерации' in client.get(manual).text
+    added = page + f'?notice=added&edit_review={review_id}#team'
+    assert client.post('/results' + edit, data=form).headers['location'] == added
+    assert client.post('/results' + edit, data=form).headers['location'] == added.replace('added', 'duplicate')
+    assert client.get('/add/manual' + edit).status_code == 200
     manual_form = {'intent': 'save', 'event_id': event.id, 'target_time': '50:00', 'time_source': 'Капитан'}
-    for path, fields in [('/add/manual', dict(athlete_name='Третий Пейсмейкер', chip_time='49:59')),
-                         ('/add/manual?dnf=true', dict(athlete_name='Четвёртый Пейсмейкер'))]:
+    for path, fields in [('/add/manual' + edit, dict(athlete_name='Третий Пейсмейкер', chip_time='49:59')),
+                         ('/add/manual' + edit + '&dnf=true', dict(athlete_name='Четвёртый Пейсмейкер'))]:
         response = client.post(path, data={**manual_form, **fields})
-        assert response.headers['location'] == inbox + '?notice=added#team'
-    detail = client.get(inbox + '?notice=added').text
-    assert 'Заявка осталась на модерации' in detail and 'Второй Пейсмейкер' in detail
+        assert response.headers['location'] == added
+    first, second, third, fourth = db.get_event_results(pending)
+    result = f'/results/{first.id}'
+    assert f'href="{result}{edit}"' in client.get(page + edit).text
+    assert 'Настройки финиша' in client.get(result + edit).text
+    flag = {'previous_target_time': first.target_time, 'target_time': '00:49'}
+    assert client.post(result + '/target-time' + edit, data=flag).status_code == 303
+    assert db.get_result_details(first.id).result.target_time == '00:49'
+    remove = f'{page}/draft/results/{third.id}/delete'
+    assert client.post(remove, data={'confirm': 'yes'}).status_code == 409
+    assert client.post(remove + edit, data={'confirm': 'yes'}).status_code == 303
+    html = client.get(settings).text
+    assert 'Сохранить изменения' in html and 'Сохранить черновик' not in html
+    assert 'value="publish"' not in html and 'value="submit"' not in html
+    assert client.post(settings, data=dict(payload, action='publish')).status_code == 409
+    assert client.post(settings, data=dict(payload, organizer='')).status_code == 422
+    assert client.post(settings, data=payload).headers['location'] == inbox + '?saved=true'
+    updated = db.get_event(event.id)
+    assert updated.city == 'Казань' and updated.organizer_name == 'Другой клуб'
+    assert updated.splits_enabled and updated.formula.left_good == -11
     assert db.get_latest_moderation(event.id) == review
-    assert db.get_event(event.id).status == pending.status == EventStatus.PENDING_REVIEW
-    assert len(db.get_event_results(pending)) == 4
+    assert updated.status == pending.status == EventStatus.PENDING_REVIEW
+    assert len(db.get_event_results(updated)) == 3
     assert db.load_registry(event_id=event.id).result_count == 0
     assert client.post(inbox + '/decision', data={'action': 'approve'}).status_code == 303
-    assert 'preview-result' not in client.get(inbox).text
-    assert 'больше не на модерации' in client.post('/results', data=form).text
-    assert len(db.get_event_results(db.get_event(event.id))) == 4
+    assert 'edit_review' not in client.get(inbox).text
+    assert client.post('/results' + edit, data=form).status_code == 409
+    assert client.post(settings, data=payload).status_code == 409
+    assert len(db.get_event_results(db.get_event(event.id))) == 3
 
 
 def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session, monkeypatch):
@@ -2541,6 +2576,12 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     assert client.post(withdraw_url).status_code == 409
     current = db.get_latest_moderation(event.id)['id']
     assert current != review_id and db.get_event(event.id).status == EventStatus.PENDING_REVIEW
+    actor = admin
+    assert client.get(f'{url}?edit_review={current}').status_code == 200
+    assert client.post(f'{settings_url}?edit_review={review_id}', data=dict(payload, action='save')).status_code == 409
+    with pytest.raises(ValueError, match='уже изменена'):
+        db.save_race_result(sample(), '00:50', admin, event_id=event.id,
+                            review=db.ReviewEdit(review_id, event.id, admin.id))
     with ThreadPoolExecutor(max_workers=2) as pool:
         revoke = pool.submit(moderation._withdraw, event.id, current, captain.id)
         approval = pool.submit(moderation._decide, current, admin.id, True, None)

@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from pacemaker_registry import auth, db
 from pacemaker_registry.imports import Checkpoint, ManualResult, ResultImportError
-from pacemaker_registry.moderation import result_redirect
+from pacemaker_registry.moderation import ReviewEditor, result_redirect
 from pacemaker_registry.names import name_key
 from pacemaker_registry.times import (
     elapsed_seconds, format_distance, format_elapsed_time, format_pace, normalize_target_time, parse_distance,
@@ -130,29 +130,36 @@ def _parse_result(values, rows, pacemakers, events, *, dnf=False):
 def create_manual_results_router(templates):
     router = APIRouter()
 
-    def page(request, values, choices, rows=(), *, dnf=False, result=None, event=None, error=None, status_code=200):
+    def page(request, values, choices, rows=(), *, review=None, dnf=False, result=None, event=None, error=None, status_code=200):
+        action = '/add/manual?dnf=true' if dnf else '/add/manual'
+        if review:
+            if not choices[1]:
+                raise HTTPException(409, 'Заявка уже изменена. Обновите страницу.')
+            action += ('&' if dnf else '?') + f'edit_review={review.id}'
         return templates.TemplateResponse(request=request, name='manual_result.html', status_code=status_code,
             context={'values': values, 'rows': rows, 'pacemakers': choices[0], 'events': choices[1], 'cities': choices[2],
                      'result': result, 'event': event, 'error': error, 'max_checkpoints': MAX_CHECKPOINTS,
                      'manual_entry': True, 'manual_dnf': dnf,
-                     'manual_action': '/add/manual?dnf=true' if dnf else '/add/manual'})
+                     'manual_action': action, 'review': review})
 
     @router.get('/add/manual')
-    def manual_form(request: Request, event_id: Annotated[int, Query(ge=0, lt=2**63)] = 0, dnf: bool = False):
+    def manual_form(request: Request, review: ReviewEditor, event_id: Annotated[int, Query(ge=0, lt=2**63)] = 0, dnf: bool = False):
         account = auth.require_account(request)
         if not dnf:
             _require_admin(account)
         try:
-            choices = db.manual_result_choices(account)
+            choices = db.manual_result_choices(account, review)
+            if review:
+                event_id = review.event_id
             event = next((event for event in choices[1] if event.id == event_id), None)
             if event_id and event is None:
                 raise HTTPException(404, 'Соревнование недоступно для добавления.')
-            return page(request, {'event_id': str(event_id), 'pacemaker_id': '0'}, choices, dnf=dnf, event=event)
+            return page(request, {'event_id': str(event_id), 'pacemaker_id': '0'}, choices, dnf=dnf, event=event, review=review)
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось загрузить форму добавления.') from error
 
     @router.post('/add/manual')
-    async def manual_result(request: Request, dnf: bool = False):
+    async def manual_result(request: Request, review: ReviewEditor, dnf: bool = False):
         account = auth.require_write(request)
         if not dnf:
             _require_admin(account)
@@ -161,33 +168,34 @@ def create_manual_results_router(templates):
             raise HTTPException(400, 'Некорректный размер формы.')
         if int(content_length) > 32_000:
             raise HTTPException(413, 'Слишком большой объём данных.')
-        async with request.form(max_files=0, max_fields=2 * MAX_CHECKPOINTS + len(FIELDS) + 2) as form:
+        async with request.form(max_files=0, max_fields=2 * MAX_CHECKPOINTS + len(FIELDS) + 1) as form:
             values = {key: str(form.get(key, '')).strip() for key in FIELDS}
             intent = form.get('intent')
-            expect_pending = form.get('expect_pending') == 'true'
+            if review and values['event_id'] != str(review.event_id):
+                raise HTTPException(409, 'Проверьте соревнование в заявке.')
             distances = form.getlist('split_distance')
             times = form.getlist('split_time')
         if len(distances) != len(times) or len(distances) > MAX_CHECKPOINTS:
             raise HTTPException(422, 'Проверьте список контрольных точек.')
         rows = [(str(distance).strip(), str(time).strip()) for distance, time in zip(distances, times)]
         try:
-            choices = await run_in_threadpool(db.manual_result_choices, account)
+            choices = await run_in_threadpool(db.manual_result_choices, account, review)
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось загрузить форму добавления.') from error
         try:
             event, result = _parse_result(values, rows, choices[0], choices[1], dnf=dnf)
             if intent == 'preview':
-                return page(request, values, choices, rows, dnf=dnf, result=result, event=event)
+                return page(request, values, choices, rows, dnf=dnf, result=result, event=event, review=review)
             if intent != 'save':
                 raise ValueError('Выберите действие.')
             saved = await run_in_threadpool(db.save_race_result, result, result.target_time, account,
-                                            event_id=event.id if event else None, expect_pending=expect_pending)
+                                            event_id=event.id if event else None, review=review)
         except (ValueError, ResultImportError) as error:
-            return page(request, values, choices, rows, dnf=dnf, error=str(error), status_code=422)
+            return page(request, values, choices, rows, dnf=dnf, error=str(error), status_code=422, review=review)
         except PermissionError as error:
             raise HTTPException(403, str(error)) from error
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось сохранить результат. Попробуйте ещё раз.') from error
-        return result_redirect(saved, from_team=event is not None)
+        return result_redirect(saved, from_team=event is not None, review=review)
 
     return router

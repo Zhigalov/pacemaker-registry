@@ -10,13 +10,19 @@
 {% endblock %}
 {% block content %}
 <section class="form-card" aria-labelledby="manual-title">
-  <a class="quiet-link" href="{{ '/events/' ~ event.id if event else '/add' }}">← {{ 'К соревнованию' if event else 'Добавление по ссылке' }}</a>
+  <a class="quiet-link" href="{{ '/events/' ~ review.event_id ~ '?edit_review=' ~ review.id if review else '/events/' ~ event.id if event else '/add' }}">← {{ 'К соревнованию' if event or review else 'Добавление по ссылке' }}</a>
   <h1 id="manual-title">{{ title }}</h1>
   {% if manual_dnf %}<p class="event-note">Укажите пейсмейкера, который стартовал и сошёл с дистанции.</p>{% endif %}
   {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="{{ manual_action }}" class="manual-result-form" data-manual-result data-max-checkpoints="{{ max_checkpoints }}">
     <input type="hidden" name="intent" value="preview">
     <div class="manual-result-fields">
+      {% if review %}
+      <label>Соревнование
+        <input type="text" value="{{ events[0].name }}" readonly>
+        <input type="hidden" name="event_id" value="{{ review.event_id }}" data-distance="{{ events[0].distance_km }}">
+      </label>
+      {% else %}
       {% call suggest_filter('event', 'Соревнование', 'Новое соревнование', 'Выбрать новое соревнование', 'Соревнования не найдены', values.event_id|int or none) %}
         {% for race in events %}
           <option value="{{ race.id }}" data-distance="{{ race.distance_km if race.distance_km is not none else '' }}"{% if values.event_id|int == race.id %} selected{% endif %}>{{ race.name }}{% if race.event_date %} · {{ race.event_date.strftime('%d.%m.%Y') }}{% endif %}{% if not race.is_public %} · {{ race.status_label }}{% endif %}</option>
@@ -31,6 +37,7 @@
       <label data-new-event>Город
         {{ city_suggest(values.get('city', ''), cities, 'manual-cities') }}
       </label>
+      {% endif %}
       <label>Дистанция, км
         <input name="distance_km" inputmode="decimal" maxlength="9" value="{{ values.get('distance_km', '') }}">
       </label>

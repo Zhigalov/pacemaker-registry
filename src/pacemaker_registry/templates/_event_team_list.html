@@ -1,9 +1,9 @@
   {% from '_icons.html' import icon, manual_badge %}
-  {% set can_remove_results = event.is_draft and can_edit_event %}
+  {% set can_remove_results = can_edit_event and (event.is_draft or (review and team_results | length > 1)) %}
   <ul class="draft-results{% if can_remove_results %} draft-results--editable{% endif %}">
     {% for entry in team_results %}
     <li>
-      <a href="/results/{{ entry.id }}">{{ entry.last_name }} {{ entry.first_name }}{% if entry.is_manual %} {{ manual_badge() }}{% endif %}{% if entry.status == 'hidden' %}
+      <a href="/results/{{ entry.id }}{{ edit_query }}">{{ entry.last_name }} {{ entry.first_name }}{% if entry.is_manual %} {{ manual_badge() }}{% endif %}{% if entry.status == 'hidden' %}
         <span class="event-status event-status--hidden" title="{{ entry.hidden_reason }}">Скрыто</span>{% endif %}</a>
       <span>{{ entry.card().distance_km }} км</span>
       <span>Флаг <strong>{{ entry.target_time | flag_time }}</strong></span>
@@ -19,8 +19,8 @@
             <span aria-hidden="true">×</span><span class="visually-hidden">Отменить удаление</span>
           </span>
         </summary>
-        <form class="action-popover" method="post" action="/events/{{ event.id }}/draft/results/{{ entry.id }}/delete">
-          <p>Удалить результат <strong>{{ entry.last_name }} {{ entry.first_name }}</strong> из черновика?</p>
+        <form class="action-popover" method="post" action="/events/{{ event.id }}/draft/results/{{ entry.id }}/delete{{ edit_query }}">
+          <p>Удалить результат <strong>{{ entry.last_name }} {{ entry.first_name }}</strong> из {{ 'команды' if review else 'черновика' }}?</p>
           <button class="button" type="submit" name="confirm" value="yes">Удалить</button>
         </form>
       </details>

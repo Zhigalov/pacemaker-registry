@@ -2,6 +2,8 @@
 {% from '_visibility_control.html' import visibility_control %}
 {% from '_city_suggest.html' import city_suggest %}
 {% from '_organizer_suggest.html' import organizer_suggest %}
+{% set editing_team = event.is_draft or review %}
+{% set edit_query = '?edit_review=' ~ review.id if review else '' %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
 <script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
@@ -14,7 +16,7 @@
 <script src="{{ asset_url('chart-utils.js') }}" defer></script>
 <script src="{{ asset_url('event-rating.js') }}" defer></script>
 <script src="{{ asset_url('pace-rating.js') }}" defer></script>
-{% elif can_import_team %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
+{% elif editing_team %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
 {% endblock %}
 {% macro red_finish_zone(side, title) %}
 {% set early = side == 'left' %}
@@ -29,7 +31,11 @@
 {% block before_main %}{% if notice == 'added' %}<span hidden data-analytics-goal="result_saved"></span>{% elif result %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
 {% block content %}
 <header class="event-heading competition-heading">
+  {% if review %}
+  <a class="quiet-link result-back" href="/admin/support/moderation/{{ review.id }}">← К заявке №{{ review.id }}</a>
+  {% else %}
   <a class="quiet-link result-back" href="{{ '/events?status=outdated' if event.is_outdated else '/events?status=' ~ event.status.value if event.status in ('draft', 'pending_review') else '/events' }}"><span aria-hidden="true">←</span> Соревнования</a>
+  {% endif %}
   <div class="event-title-row"><h1>{{ event.name }}</h1><span class="event-status event-status--{{ event.status.value }}">{{ event.status_label }}</span></div>
   <div class="competition-context">
   {% if event.event_date or event.city or event.organizer_name or event.is_public %}
@@ -54,7 +60,7 @@
   </div>
 </header>
 <div class="section-stack">
-{% set notices = {'added': 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
+{% set notices = {'added': 'Участник добавлен в команду.' if review else 'Результат добавлен в черновик.' if event.is_draft else 'Результат сохранён в реестр.', 'duplicate': 'Этот результат уже добавлен.', 'draft': 'Черновик сохранён.', 'submitted': 'Соревнование отправлено на модерацию.', 'withdrawn': 'Заявка отозвана. Соревнование снова в черновиках.', 'published': 'Соревнование опубликовано и появилось в рейтинге.', 'organizer_saved': 'Организатор сохранён.'} %}
 {% if notice in notices %}<p class="event-success" role="status">{{ notices[notice] }}</p>{% endif %}
 {% if notice == 'reports_saved' %}<p class="event-success" role="status">Видимость комментариев изменена.</p>{% endif %}
 {% if rejection_reason %}<p class="error-message"><strong>Заявка отклонена.</strong> {{ rejection_reason }}</p>{% endif %}
@@ -92,14 +98,14 @@
 </section>
 {% endif %}
 {% if event.status in ('draft', 'pending_review') %}
-{% set current_step = 2 if draft_settings else 1 if event.is_draft else 3 %}
+{% set current_step = 2 if draft_settings else 1 if editing_team else 3 %}
 {% set steps = ['Участники', 'Настройки'] %}
-{% if not signed_in_account.is_admin or not event.is_draft %}{% set steps = steps + ['Модерация'] %}{% endif %}
+{% if not signed_in_account.is_admin or not editing_team %}{% set steps = steps + ['Модерация'] %}{% endif %}
 <ol class="draft-steps" role="list" aria-label="Шаги добавления соревнования">
   {% for step in steps %}
   {% set step_link = loop.first and draft_settings %}
   <li{% if loop.index == current_step %} aria-current="step"{% elif loop.index < current_step %} class="draft-step--complete"{% endif %}>
-    {% if step_link %}<a href="/events/{{ event.id }}">{% else %}<span>{% endif %}
+    {% if step_link %}<a href="/events/{{ event.id }}{{ edit_query }}">{% else %}<span>{% endif %}
       <span class="draft-step-number" aria-hidden="true">{{ loop.index }}</span>
       {{ step }}
     {% if step_link %}</a>{% else %}</span>{% endif %}
@@ -108,31 +114,34 @@
 </ol>
 {% endif %}
 {% if event.status in ('draft', 'pending_review') and not draft_settings %}
-{% if not event.is_draft %}
+{% if not editing_team %}
 <section class="event-editor event-editor-heading moderation-progress">
   <div>
     <h2>Проверка команды</h2>
-    {% if can_import_team %}
-    <p>Можно добавить недостающих участников. Заявка останется на модерации.</p>
+    {% if signed_in_account.is_admin %}
+    <p>Изменения можно внести до принятия решения по заявке.</p>
     {% else %}
     <p>Проверка занимает до 24 часов. Редактирование на это время приостановлено.</p>
     {% endif %}
     <p>Время на флаге · {{ 'Саб-минута' if event.target_time_type == 'sub_minute' else 'Ровное время' }}<br>
       Оценка темпа по отсечкам {{ 'включена' if event.splits_enabled else 'выключена' }}</p>
   </div>
-  {% if moderation_id and event.captain_account_id == signed_in_account.id %}
+  {% if moderation_id and signed_in_account.is_admin %}
+  <div class="result-links">
+    <a class="quiet-link" href="/admin/support/moderation/{{ moderation_id }}">Открыть заявку</a>
+    <a class="button button--primary" href="/events/{{ event.id }}?edit_review={{ moderation_id }}">Редактировать</a>
+  </div>
+  {% elif moderation_id and event.captain_account_id == signed_in_account.id %}
   <form method="post" action="/events/{{ event.id }}/moderation/{{ moderation_id }}/withdraw">
     <button class="button draft-save" type="submit">Отозвать с модерации</button>
   </form>
-  {% elif moderation_id and signed_in_account.is_admin %}
-  <a class="button draft-save" href="/admin/support/moderation/{{ moderation_id }}">Открыть заявку</a>
   {% endif %}
 </section>
 {% endif %}
 {% include '_draft_team.html' %}
 {% else %}
 {% if draft_settings %}
-<form class="event-draft-settings section-stack" action="/events/{{ event.id }}/draft" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
+<form class="event-draft-settings section-stack" action="/events/{{ event.id }}/draft{{ edit_query }}" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
   <script type="application/json" data-draft-defaults>{{ draft_defaults | tojson }}</script>
   {% set metadata = draft_metadata or {} %}
   <section class="event-editor draft-metadata" aria-labelledby="draft-metadata-title">
@@ -151,8 +160,8 @@
   </section>
 {% endif %}
 {% if can_edit_event %}
-{% set rating_tag = 'section' if event.is_draft else 'form' %}
-<{{ rating_tag }} class="event-editor"{% if not event.is_draft %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
+{% set rating_tag = 'section' if draft_settings else 'form' %}
+<{{ rating_tag }} class="event-editor"{% if not draft_settings %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
   <div class="event-editor-heading">
     <div><h2>Оценка за финиш</h2><p>Перетащите точки на графике или задайте значения в полях.</p></div>
     {% if draft_settings %}
@@ -213,11 +222,15 @@
   </section>
   {% endif %}
   <div class="draft-actions">
+    {% if review %}
+    <button class="button button--primary" name="action" value="save">Сохранить изменения</button>
+    {% else %}
     <button class="button draft-save" name="action" value="save">Сохранить черновик</button>
     {% if signed_in_account.is_admin %}
     <button class="button button--primary" type="submit" name="action" value="publish">Опубликовать</button>
     {% else %}
     <button class="button button--primary" type="submit" name="action" value="submit">Отправить на модерацию</button>
+    {% endif %}
     {% endif %}
   </div>
 </form>
