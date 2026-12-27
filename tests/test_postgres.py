@@ -2385,6 +2385,77 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     assert db.load_registry(event_id=event_id).result_count == 2
 
 
+def test_admin_adds_missing_participants_without_reopening_draft(database, admin_session, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry import main
+    from pacemaker_registry.models import EventStatus
+
+    migrate.migrate()
+    with database() as connection:
+        captain_id, admin_id = [row[0] for row in connection.execute(
+            """INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('1', false), ('2', true) RETURNING id"""
+        )]
+    captain = auth.SignedInAccount(captain_id, 'captain', None)
+    admin = auth.SignedInAccount(admin_id, 'admin', None, is_admin=True)
+    actor = captain
+    monkeypatch.setattr(auth, 'request_account', lambda request: actor)
+    event = db.save_race_result(sample(), '00:50', captain).event
+    _, review_id = db.save_event_draft(
+        event.id, captain, 'round', action='submit', config=EventRatingConfig(), pace_config=None,
+        splits_enabled=False, held_on=date.today(), city='Мышкин', organizer='Организатор',
+        body='Вся команда', finish_guidance='Финиш в пределах допуска',
+    )
+    pending = db.get_event(event.id)
+    review = db.get_latest_moderation(event.id)
+    page = f'/events/{event.id}'
+    inbox = f'/admin/support/moderation/{review_id}'
+    manual = f'/add/manual?event_id={event.id}'
+    extra = sample(athlete_name='Второй Пейсмейкер', source_url='https://results.runc.run/event/test/result/2/')
+
+    async def load_result(url):
+        return extra if url == extra.source_url else replace(extra, distance_km='5')
+
+    monkeypatch.setattr(main, 'load_race_result', load_result)
+    client = TestClient(main.app, follow_redirects=False)
+    link = {'result_url': extra.source_url}
+    form = dict(link, event_id=event.id, target_time='00:50', expect_pending='true')
+    assert 'preview-result' not in client.get(page).text
+    assert client.get('/add', params=link).status_code == 422
+    assert client.post('/results', data=form).status_code == 422
+    assert client.get(manual + '&dnf=true').status_code == 404
+    with pytest.raises(PermissionError):
+        db.save_race_result(extra, '00:50', replace(captain, is_admin=True), event_id=event.id)
+
+    actor = admin
+    for path in (page, inbox):
+        html = client.get(path).text
+        assert f'action="{page}/preview-result"' in html and manual in html
+        assert 'Удалить результат' not in html and 'Перейти к настройкам' not in html
+    assert 'Добавить результат' in client.get('/add', params=link).text
+    assert client.post(page + '/preview-result', data={'result_url': sample().source_url}).status_code == 422
+    preview = client.post(page + '/preview-result', data=link)
+    assert 'name="expect_pending" value="true"' in preview.text
+    assert 'Второй Пейсмейкер' in preview.text and f'name="event_id" value="{event.id}"' in preview.text
+    assert client.post('/results', data=form).headers['location'] == inbox + '?notice=added#team'
+    assert client.post('/results', data=form).headers['location'] == inbox + '?notice=duplicate#team'
+    assert 'На модерации' in client.get(manual).text
+    manual_form = {'intent': 'save', 'event_id': event.id, 'target_time': '50:00', 'time_source': 'Капитан'}
+    for path, fields in [('/add/manual', dict(athlete_name='Третий Пейсмейкер', chip_time='49:59')),
+                         ('/add/manual?dnf=true', dict(athlete_name='Четвёртый Пейсмейкер'))]:
+        response = client.post(path, data={**manual_form, **fields})
+        assert response.headers['location'] == inbox + '?notice=added#team'
+    detail = client.get(inbox + '?notice=added').text
+    assert 'Заявка осталась на модерации' in detail and 'Второй Пейсмейкер' in detail
+    assert db.get_latest_moderation(event.id) == review
+    assert db.get_event(event.id).status == pending.status == EventStatus.PENDING_REVIEW
+    assert len(db.get_event_results(pending)) == 4
+    assert db.load_registry(event_id=event.id).result_count == 0
+    assert client.post(inbox + '/decision', data={'action': 'approve'}).status_code == 303
+    assert 'preview-result' not in client.get(inbox).text
+    assert 'больше не на модерации' in client.post('/results', data=form).text
+    assert len(db.get_event_results(db.get_event(event.id))) == 4
+
+
 def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session, monkeypatch):
     from fastapi.testclient import TestClient
 

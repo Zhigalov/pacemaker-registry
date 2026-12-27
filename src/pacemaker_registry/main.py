@@ -115,7 +115,7 @@ install_error_handlers(app, templates)
 
 from pacemaker_registry.admin import create_admin_router
 from pacemaker_registry import support
-from pacemaker_registry.moderation import create_moderation_router
+from pacemaker_registry.moderation import create_moderation_router, result_redirect
 from pacemaker_registry.manual_results import create_manual_results_router
 from pacemaker_registry.profile_routes import create_profile_router
 from pacemaker_registry.profile_linking import create_profile_link_router
@@ -199,6 +199,12 @@ def _require_event_editor(account, event):
         raise HTTPException(403, "Настройки доступны капитану этого соревнования или администратору.")
 
 
+def _can_import_team(request, event):
+    return (event.is_draft and _can_edit_event(request, event)) or (
+        event.status == EventStatus.PENDING_REVIEW and _is_admin(request)
+    )
+
+
 def _event_response(request, event, *, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
@@ -241,6 +247,7 @@ def _event_response(request, event, *, values=None, pace_values=None, splits_ena
                 (event.is_public or event.is_draft) and _can_edit_event(request, event)
             ),
             "team_results": team_results,
+            "can_import_team": _can_import_team(request, event),
             "siblings": siblings,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
             "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
@@ -738,22 +745,22 @@ def _add_response(request, *, result_url="", result=None, event=None, published_
     )
 
 
-async def _preview_result(request: Request, result_url: str, *, draft=None) -> HTMLResponse:
+async def _preview_result(request: Request, result_url: str, *, team_event=None) -> HTMLResponse:
     result = event = error = None
     manual_match = None
     status_code = 200
     if result_url:
         try:
             result = await load_race_result(result_url)
-            if draft is not None:
-                check_result_event(result, draft)
-            event = draft or await run_in_threadpool(get_event_for_import, result, auth.request_account(request))
+            if team_event is not None:
+                check_result_event(result, team_event)
+            event = team_event or await run_in_threadpool(get_event_for_import, result, auth.request_account(request))
             if event and not _can_edit_event(request, event):
                 if event.is_public:
                     return _add_response(request, result_url=result_url, published_event=event)
                 return _add_response(request, result_url=result_url,
                                      error="Соревнование недоступно для добавления.", status_code=403)
-            if event and event.status == EventStatus.PENDING_REVIEW:
+            if event and event.status == EventStatus.PENDING_REVIEW and not _is_admin(request):
                 raise ValueError("Соревнование на модерации. Добавление результатов пока недоступно.")
             if event and event.status == EventStatus.HIDDEN:
                 raise ValueError("Восстановите соревнование перед добавлением результатов.")
@@ -773,8 +780,8 @@ async def _preview_result(request: Request, result_url: str, *, draft=None) -> H
             error, status_code = "Не удалось загрузить соревнование. Попробуйте ещё раз.", 503
     if error:
         result = None
-    if draft is not None:
-        return await run_in_threadpool(_event_response, request, draft, result=result,
+    if team_event is not None:
+        return await run_in_threadpool(_event_response, request, team_event, result=result,
                                        result_url=result_url, error=error, status_code=status_code, manual_match=manual_match)
     return _add_response(request, result_url=result_url, result=result, event=event,
                          error=error, status_code=status_code, manual_match=manual_match)
@@ -789,16 +796,16 @@ async def add_result(
 
 
 @app.post("/events/{event_id}/preview-result", response_class=HTMLResponse)
-async def preview_draft_result(
+async def preview_team_result(
     request: Request, event_id: int,
     result_url: Annotated[str, Form(min_length=1, max_length=500)],
 ):
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
-    if not event.is_draft:
-        raise HTTPException(409, "Добавлять результаты на этой странице можно только в черновик.")
-    return await _preview_result(request, result_url, draft=event)
+    if not _can_import_team(request, event):
+        raise HTTPException(409, "Добавление участников на этой странице недоступно.")
+    return await _preview_result(request, result_url, team_event=event)
 
 
 @app.post("/results", response_class=HTMLResponse)
@@ -809,6 +816,7 @@ async def save_result(
     target_time_format: Annotated[Literal["duration"] | None, Form()] = None,
     event_id: Annotated[int | None, Form(gt=0)] = None,
     complete_manual_id: Annotated[int | None, Form(gt=0, lt=2**63)] = None,
+    expect_pending: Annotated[bool, Form()] = False,
 ) -> HTMLResponse:
     account = auth.require_write(request)
     event = None
@@ -819,6 +827,8 @@ async def save_result(
         target_time = normalize_target_time(target_time, minutes_seconds=target_time_format == "duration")
         result = await load_race_result(result_url)
         completion = {"complete_manual_id": complete_manual_id} if complete_manual_id is not None else {}
+        if expect_pending:
+            completion["expect_pending"] = True
         saved = await run_in_threadpool(save_race_result, result, target_time, account, event_id=event_id, **completion)
     except EventAccessError as exception:
         if not exception.event.is_public:
@@ -833,10 +843,8 @@ async def save_result(
     except (PsycopgError, RuntimeError):
         error, status_code = "Не удалось сохранить результат. Попробуйте ещё раз.", 503
     else:
-        notice = "added" if saved.created else "duplicate"
-        anchor = "#team" if saved.event.is_draft and event_id is not None else ""
-        return RedirectResponse(f"/events/{saved.event.id}?notice={notice}{anchor}", status_code=303)
-    if event and event.is_draft:
+        return result_redirect(saved, from_team=event_id is not None)
+    if event and _can_import_team(request, event):
         return await run_in_threadpool(_event_response, request, event, error=error,
                                        result_url=result_url, status_code=status_code)
     return _add_response(request, result_url=result_url, event=event, error=error, status_code=status_code)

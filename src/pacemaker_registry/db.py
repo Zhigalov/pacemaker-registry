@@ -516,6 +516,7 @@ class EventAccessError(PermissionError):
 class ResultImport:
     event: RegistryEvent
     created: bool
+    moderation_id: int | None = None
 
 
 def check_result_event(result: RaceResult, event: RegistryEvent):
@@ -592,7 +593,7 @@ def _infer_event_organizer(connection, result):
 
 
 def save_race_result(result: RaceResult, target_time: str, account=None, *, event_id=None,
-                     complete_manual_id=None) -> ResultImport:
+                     complete_manual_id=None, expect_pending=False) -> ResultImport:
     """Create a draft for a web import and serialize writes by competition."""
     target_time = normalize_target_time(target_time)
     last_name, first_name = _split_athlete_name(result.athlete_name)
@@ -632,8 +633,22 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         if account is not None and not account.can_edit_event(event):
             raise EventAccessError(event)
         check_result_event(result, event)
+        if expect_pending and event.status != EventStatus.PENDING_REVIEW:
+            raise ValueError("Соревнование больше не на модерации. Обновите страницу заявки.")
+        moderation_id = None
         if event.status == EventStatus.PENDING_REVIEW:
-            raise ValueError("Состав команды можно изменить после завершения модерации.")
+            if not account or not account.is_admin:
+                raise ValueError("Состав команды можно изменить после завершения модерации.")
+            # The event row stays locked against approval, rejection and withdrawal.
+            review = connection.execute(
+                """SELECT m.id FROM event_moderation m
+                   JOIN accounts a ON a.id = %s AND a.is_admin
+                   WHERE m.event_id = %s AND m.decided_at IS NULL AND m.withdrawn_at IS NULL
+                   FOR SHARE OF a""", (account.id, event.id),
+            ).fetchone()
+            if not review:
+                raise PermissionError("Заявка недоступна для добавления участников.")
+            moderation_id = review[0]
         if event.status == EventStatus.HIDDEN:
             raise ValueError("Восстановите соревнование перед добавлением результатов.")
         if event.distance_km is None:
@@ -654,7 +669,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                     """SELECT 1 FROM race_results WHERE id = %s AND event_id = %s AND source_participant_id = %s""",
                     (complete_manual_id, event.id, result.source_participant_id),
                 ).fetchone():
-                    return ResultImport(event, False)
+                    return ResultImport(event, False, moderation_id)
                 if not match or complete_manual_id != match[0]:
                     raise ValueError("Найдена ручная запись. Откройте предпросмотр, чтобы дополнить её из протокола.")
                 if connection.execute(
@@ -668,7 +683,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                     (result.source_participant_id, result.source_url, bool(checkpoints), result.chip_time,
                      Jsonb(checkpoints), result.chip_time, result.pace, result.is_dnf, match[0]),
                 )
-                return ResultImport(_attach_import_source(connection, event, result), True)
+                return ResultImport(_attach_import_source(connection, event, result), True, moderation_id)
         pacemaker_id = result.pacemaker_id if manual else None
         if pacemaker_id is not None:
             row = connection.execute(
@@ -690,7 +705,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         if manual and connection.execute(
             'SELECT 1 FROM race_results WHERE event_id = %s AND pacemaker_id = %s', (event.id, pacemaker_id),
         ).fetchone():
-            return ResultImport(event, False)
+            return ResultImport(event, False, moderation_id)
         inserted = connection.execute(
             """INSERT INTO race_results (pacemaker_id, event_id, source_participant_id, source_url,
                       distance_km, chip_time, pace, target_time, checkpoints, is_manual, time_source, time_confirmed, is_dnf)
@@ -710,7 +725,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                 raise ValueError("Этот результат уже добавлен к другому соревнованию.")
         elif not manual:
             event = _attach_import_source(connection, event, result)
-        return ResultImport(event, inserted is not None)
+        return ResultImport(event, inserted is not None, moderation_id)
 
 
 def _attach_import_source(connection, event, result):
@@ -852,10 +867,11 @@ def manual_result_choices(account):
             (account.is_admin, account.id, account.id),
         ).fetchall()
         events = tuple(_event_from_row(row) for row in _read_rows(connection,
-            f"""SELECT {EVENT_FIELDS} FROM events e WHERE e.status IN ('available', 'draft')
-                AND (%s OR captain_account_id = %s)
+            f"""SELECT {EVENT_FIELDS} FROM events e
+                WHERE (e.status IN ('available', 'draft') AND e.captain_account_id = %s)
+                   OR (%s AND e.status IN ('available', 'draft', 'pending_review'))
                 ORDER BY COALESCE(e.held_on, e.created_at::date) DESC, lower(e.name), e.id""",
-            (account.is_admin, account.id),
+            (account.id, account.is_admin),
         ))
         return pacemakers, events, _event_city_options(connection)
 

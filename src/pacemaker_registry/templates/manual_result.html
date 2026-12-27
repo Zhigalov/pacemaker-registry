@@ -19,7 +19,7 @@
     <div class="manual-result-fields">
       {% call suggest_filter('event', 'Соревнование', 'Новое соревнование', 'Выбрать новое соревнование', 'Соревнования не найдены', values.event_id|int or none) %}
         {% for race in events %}
-          <option value="{{ race.id }}" data-distance="{{ race.distance_km if race.distance_km is not none else '' }}"{% if values.event_id|int == race.id %} selected{% endif %}>{{ race.name }}{% if race.event_date %} · {{ race.event_date.strftime('%d.%m.%Y') }}{% endif %}{% if race.is_draft %} · Черновик{% endif %}</option>
+          <option value="{{ race.id }}" data-distance="{{ race.distance_km if race.distance_km is not none else '' }}"{% if values.event_id|int == race.id %} selected{% endif %}>{{ race.name }}{% if race.event_date %} · {{ race.event_date.strftime('%d.%m.%Y') }}{% endif %}{% if not race.is_public %} · {{ race.status_label }}{% endif %}</option>
         {% endfor %}
       {% endcall %}
       <label data-new-event>Название соревнования

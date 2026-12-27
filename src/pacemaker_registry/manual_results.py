@@ -7,12 +7,12 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse
 from psycopg import Error as PsycopgError
 from starlette.concurrency import run_in_threadpool
 
 from pacemaker_registry import auth, db
 from pacemaker_registry.imports import Checkpoint, ManualResult, ResultImportError
+from pacemaker_registry.moderation import result_redirect
 from pacemaker_registry.names import name_key
 from pacemaker_registry.times import (
     elapsed_seconds, format_distance, format_elapsed_time, format_pace, normalize_target_time, parse_distance,
@@ -85,7 +85,7 @@ def _parse_result(values, rows, pacemakers, events, *, dnf=False):
     event_id = _positive_id(values['event_id'])
     event = next((event for event in events if event.id == event_id), None)
     if event_id and event is None:
-        raise ValueError('Выберите опубликованное соревнование или доступный черновик.')
+        raise ValueError('Выберите доступное соревнование из списка.')
     distance = event.distance_km if event and event.distance_km is not None else _distance(values['distance_km'])
     if event:
         event_name, event_source, held_on, city = event.name, event.source_event_id, event.held_on, event.city
@@ -161,9 +161,10 @@ def create_manual_results_router(templates):
             raise HTTPException(400, 'Некорректный размер формы.')
         if int(content_length) > 32_000:
             raise HTTPException(413, 'Слишком большой объём данных.')
-        async with request.form(max_files=0, max_fields=2 * MAX_CHECKPOINTS + len(FIELDS) + 1) as form:
+        async with request.form(max_files=0, max_fields=2 * MAX_CHECKPOINTS + len(FIELDS) + 2) as form:
             values = {key: str(form.get(key, '')).strip() for key in FIELDS}
             intent = form.get('intent')
+            expect_pending = form.get('expect_pending') == 'true'
             distances = form.getlist('split_distance')
             times = form.getlist('split_time')
         if len(distances) != len(times) or len(distances) > MAX_CHECKPOINTS:
@@ -180,15 +181,13 @@ def create_manual_results_router(templates):
             if intent != 'save':
                 raise ValueError('Выберите действие.')
             saved = await run_in_threadpool(db.save_race_result, result, result.target_time, account,
-                                            event_id=event.id if event else None)
+                                            event_id=event.id if event else None, expect_pending=expect_pending)
         except (ValueError, ResultImportError) as error:
             return page(request, values, choices, rows, dnf=dnf, error=str(error), status_code=422)
         except PermissionError as error:
             raise HTTPException(403, str(error)) from error
         except (PsycopgError, RuntimeError) as error:
             raise HTTPException(503, 'Не удалось сохранить результат. Попробуйте ещё раз.') from error
-        notice = 'added' if saved.created else 'duplicate'
-        anchor = '#team' if saved.event.is_draft and event is not None else ''
-        return RedirectResponse(f'/events/{saved.event.id}?notice={notice}{anchor}', status_code=303)
+        return result_redirect(saved, from_team=event is not None)
 
     return router

@@ -11,6 +11,15 @@ from pacemaker_registry.models import EventStatus
 URL = '/admin/support/moderation'
 
 
+def result_redirect(saved: db.ResultImport, *, from_team: bool):
+    notice = 'added' if saved.created else 'duplicate'
+    if saved.moderation_id is not None:
+        return RedirectResponse(f'{URL}/{saved.moderation_id}?notice={notice}#team',
+                                status_code=303, headers=support.PRIVATE)
+    anchor = '#team' if saved.event.is_draft and from_team else ''
+    return RedirectResponse(f'/events/{saved.event.id}?notice={notice}{anchor}', status_code=303)
+
+
 def _lock_pending_event(conn, request_id):
     return conn.execute(
         """SELECT e.id, e.captain_account_id FROM event_moderation m JOIN events e ON e.id = m.event_id
@@ -57,7 +66,8 @@ def create_moderation_router(templates):
     router = APIRouter()
 
     @router.get(URL + '/{request_id}')
-    def detail(request: Request, request_id: support.RequestId, delivery: Literal['sent', 'failed'] | None = None):
+    def detail(request: Request, request_id: support.RequestId, delivery: Literal['sent', 'failed'] | None = None,
+               notice: Literal['added', 'duplicate'] | None = None):
         support._require_admin(auth.require_account(request))
         with db.connect_database() as conn:
             conn.isolation_level = IsolationLevel.REPEATABLE_READ
@@ -76,7 +86,8 @@ def create_moderation_router(templates):
             else:
                 team = ()
         return templates.TemplateResponse(request=request, name='event_moderation.html', headers=support.PRIVATE,
-            context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery,
+            context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery, 'notice': notice,
+                     'can_import_team': event.status == EventStatus.PENDING_REVIEW,
                      'notifications_enabled': support._telegram_settings() is not None})
 
     @router.get(URL + '/{request_id}/images/{position}')

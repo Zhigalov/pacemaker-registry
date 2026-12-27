@@ -14,7 +14,7 @@
 <script src="{{ asset_url('chart-utils.js') }}" defer></script>
 <script src="{{ asset_url('event-rating.js') }}" defer></script>
 <script src="{{ asset_url('pace-rating.js') }}" defer></script>
-{% elif event.is_draft %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
+{% elif can_import_team %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
 {% endblock %}
 {% macro red_finish_zone(side, title) %}
 {% set early = side == 'left' %}
@@ -112,7 +112,11 @@
 <section class="event-editor event-editor-heading moderation-progress">
   <div>
     <h2>Проверка команды</h2>
+    {% if can_import_team %}
+    <p>Можно добавить недостающих участников. Заявка останется на модерации.</p>
+    {% else %}
     <p>Проверка занимает до 24 часов. Редактирование на это время приостановлено.</p>
+    {% endif %}
     <p>Время на флаге · {{ 'Саб-минута' if event.target_time_type == 'sub_minute' else 'Ровное время' }}<br>
       Оценка темпа по отсечкам {{ 'включена' if event.splits_enabled else 'выключена' }}</p>
   </div>

@@ -1,21 +1,24 @@
 <section class="event-editor draft-team" id="team" aria-labelledby="draft-team-title">
-  <h2 id="draft-team-title">Команда <span>{{ team_results | length }}</span></h2>
+  <h2 id="draft-team-title">{{ team_title | default('Команда') }} <span>{{ team_results | length }}</span></h2>
+  {% if event.status == 'pending_review' and notice in ('added', 'duplicate') %}
+  <p class="success-message success-message--compact" role="status">{{ 'Результат добавлен. Заявка осталась на модерации.' if notice == 'added' else 'Этот результат уже добавлен.' }}</p>
+  {% endif %}
   {% if notice == 'result_removed' %}<p class="success-message success-message--compact" role="status">Результат удалён.</p>{% endif %}
   {% if event.is_draft and not team_results %}<p class="event-note">Добавьте хотя бы одного пейсмейкера, чтобы перейти к настройкам.</p>{% endif %}
   {% include '_event_team_list.html' %}
-{% if event.is_draft %}
+{% if can_import_team %}
   {% with import_action='/events/' ~ event.id ~ '/preview-result', embedded=true %}{% include '_import_form.html' %}{% endwith %}
 {% endif %}
-{% if can_edit_event %}
+{% if can_edit_event or can_import_team %}
   <div class="result-links">
     <a class="quiet-link" href="/add/manual?dnf=true&amp;event_id={{ event.id }}">Добавить сход</a>
-    {% if event.is_draft and signed_in_account.is_admin %}<a class="quiet-link" href="/add/manual?event_id={{ event.id }}">Добавить вручную →</a>{% endif %}
+    {% if can_import_team and signed_in_account.is_admin %}<a class="quiet-link" href="/add/manual?event_id={{ event.id }}">Добавить вручную →</a>{% endif %}
   </div>
 {% endif %}
 </section>
-{% if event.is_draft %}
+{% if can_import_team %}
 {% include '_import_result.html' %}
-{% if not result and team_results %}
+{% if event.is_draft and not result and team_results %}
 <div class="draft-next">
   <p class="event-note">Когда добавите всю команду этой дистанции, перейдите к настройкам.</p>
   <a class="button button--primary" href="/events/{{ event.id }}/draft">Перейти к настройкам <span aria-hidden="true">→</span></a>
