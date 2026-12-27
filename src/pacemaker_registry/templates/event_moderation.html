@@ -11,6 +11,7 @@
     {% endif %}
   </header>
   {% if saved %}<p class="event-success" role="status">Изменения сохранены.</p>{% endif %}
+  {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
   {% if delivery == 'sent' %}<p class="event-success" role="status">Уведомление отправлено в Telegram.</p>{% endif %}
   {% if delivery == 'failed' %}<p class="error-message" role="alert">Уведомление не отправилось. Попробуйте ещё раз.</p>{% endif %}
   <section class="event-editor support-message">
@@ -38,6 +39,7 @@
   <section class="event-editor draft-team">
     <h2>Добавленные результаты <span>{{ team_results | length }}</span></h2>
     {% include '_event_team_list.html' %}
+    {% if not roster.enough %}<p class="event-note">Для публикации нужны минимум три разных пейсмейкера. Дополните команду через «Редактировать».</p>{% endif %}
     <footer class="moderation-decision">
       <div class="result-links">
         <a class="quiet-link" href="/events/{{ event.id }}">Открыть<span> соревнование</span></a>
@@ -53,9 +55,12 @@
           <button class="button" name="action" value="reject">Вернуть в черновики</button>
         </form>
       </details>
+      {% if roster.enough %}
       <form method="post" action="/admin/support/moderation/{{ entry.id }}/decision">
+        <input type="hidden" name="team" value="{{ roster.version }}">
         <button class="button button--primary" name="action" value="approve">Опубликовать</button>
       </form>
+      {% endif %}
     </footer>
   </section>
   {% endif %}

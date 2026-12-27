@@ -1,6 +1,7 @@
 const manualForm = document.querySelector('[data-manual-result]');
 if (manualForm) {
   const eventSelect = manualForm.elements.event_id;
+  const teamRequirement = document.querySelector('[data-team-requirement]');
   const pacemakerSelect = manualForm.elements.pacemaker_id;
   const distanceInput = manualForm.elements.distance_km;
   let newDistance = distanceInput.value;
@@ -13,6 +14,7 @@ if (manualForm) {
   }
 
   function updateEventFields() {
+    if (teamRequirement) teamRequirement.hidden = eventSelect.selectedOptions[0]?.hasAttribute('data-published');
     showFields('[data-new-event]', eventSelect.value === '0');
     const distance = eventSelect.dataset.distance || eventSelect.selectedOptions?.[0]?.dataset.distance;
     distanceInput.readOnly = Boolean(distance);

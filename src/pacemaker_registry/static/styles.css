@@ -1676,6 +1676,10 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .draft-next, .draft-actions { margin-top: .85rem; }
 .draft-next { justify-content: space-between; }
 .draft-next p { margin: 0; }
+.team-check { padding: var(--panel-padding); background: var(--surface-subtle); border-radius: 1rem; }
+.team-check .event-meta { gap: .3rem 1rem; margin-top: .45rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.draft-team:has(#result-url:not(:placeholder-shown)) + .team-check { display: none; }
+.team-check .event-meta span { white-space: nowrap; }
 .draft-actions { justify-content: flex-end; }
 .draft-delete { margin-top: 1rem; }
 .draft-delete summary, .draft-delete .button { color: var(--danger-ink); }

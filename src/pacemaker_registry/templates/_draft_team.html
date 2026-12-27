@@ -1,7 +1,10 @@
 <section class="event-editor draft-team" id="team" aria-labelledby="draft-team-title">
-  <h2 id="draft-team-title">Команда <span>{{ team_results | length }}</span></h2>
+  <h2 id="draft-team-title">Команда <span>{{ roster.count if roster else team_results | length }}</span></h2>
   {% if notice == 'result_removed' %}<p class="success-message success-message--compact" role="status">Результат удалён.</p>{% endif %}
-  {% if editing_team and not team_results %}<p class="event-note">Добавьте хотя бы одного пейсмейкера, чтобы перейти к настройкам.</p>{% endif %}
+  {% if roster %}
+    {% include '_team_requirement.html' %}
+    {% set import_label = {0: 'Добавить первого пейсмейкера', 1: 'Добавить второго пейсмейкера', 2: 'Добавить третьего пейсмейкера'}.get(roster.count, 'Добавить ещё пейсмейкера') %}
+  {% endif %}
   {% include '_event_team_list.html' %}
 {% if editing_team %}
   {% with import_action='/events/' ~ event.id ~ '/preview-result' ~ edit_query, embedded=true %}{% include '_import_form.html' %}{% endwith %}
@@ -15,10 +18,25 @@
 </section>
 {% if editing_team %}
 {% include '_import_result.html' %}
-{% if not result and team_results %}
+{% if not result and review %}
 <div class="draft-next">
-  <p class="event-note">{% if review %}Изменения состава сохраняются сразу. Заявка остаётся на модерации.{% else %}Когда добавите всю команду этой дистанции, перейдите к настройкам.{% endif %}</p>
+  <p class="event-note">Изменения состава сохраняются сразу. Заявка остаётся на модерации.</p>
   <a class="button button--primary" href="/events/{{ event.id }}/draft{{ edit_query }}">Перейти к настройкам <span aria-hidden="true">→</span></a>
 </div>
+{% elif not result and roster.enough %}
+<form class="draft-next team-check" action="/events/{{ event.id }}/draft" method="get">
+  <div>
+    <strong>Все флаги и напарники на месте?</strong>
+    <p class="event-note">Сверьте список с данными организатора. Если флаг вели в паре, добавьте обоих.</p>
+    <p class="event-meta event-note">
+      {% for flag, members in team_results | groupby('target_time') %}
+      <span>{{ flag | flag_time }} × <strong>{{ members | unique(attribute='pacemaker_id') | list | length }}</strong></span>
+      {% endfor %}
+    </p>
+  </div>
+  <button class="button button--primary" name="team" value="{{ roster.version }}">Вся команда добавлена <span aria-hidden="true">→</span></button>
+</form>
+{% elif not result %}
+<p class="event-note">Черновик сохраняется автоматически. Продолжить можно в разделе <a href="/events?status=draft">«Черновики»</a>.</p>
 {% endif %}
 {% endif %}

@@ -144,6 +144,7 @@
 {% if draft_settings %}
 <form class="event-draft-settings section-stack" action="/events/{{ event.id }}/draft{{ edit_query }}" method="post" data-draft-settings{% if not signed_in_account.is_admin %} enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}"{% endif %}>
   <script type="application/json" data-draft-defaults>{{ draft_defaults | tojson }}</script>
+  {% if roster %}<input type="hidden" name="team" value="{{ roster.version }}">{% endif %}
   {% set metadata = draft_metadata or {} %}
   <section class="event-editor draft-metadata" aria-labelledby="draft-metadata-title">
     <h2 id="draft-metadata-title">Сведения о соревновании</h2>

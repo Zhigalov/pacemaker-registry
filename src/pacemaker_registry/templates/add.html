@@ -16,7 +16,10 @@
     </div>
     {% endif %}
   </div>
-  <p>Чтобы создать черновик новой дистанции, войдите в реестр и начните со ссылки на результат одного пейсмейкера.</p>
+  {% if not published_event and (not event or event.is_draft) %}
+  {% include '_team_requirement.html' %}
+  <p>Так у каждого пейсмейкера появится выступление в профиле, а у команды — общий балл.{% if not signed_in_account %} Чтобы сохранить черновик, войдите в реестр.{% endif %}</p>
+  {% endif %}
 
   {% with import_action='/add', embedded=false %}{% include '_import_form.html' %}{% endwith %}
   {% if event and not event.is_draft %}<p><a class="quiet-link" href="/events/{{ event.id }}">{{ event.name }} →</a></p>{% endif %}

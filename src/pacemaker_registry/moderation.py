@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse, Response
 from psycopg import Error as PsycopgError, IsolationLevel
 
 from pacemaker_registry import auth, db, support
-from pacemaker_registry.models import EventStatus
+from pacemaker_registry.models import EventStatus, TeamRoster
 
 URL = '/admin/support/moderation'
 
@@ -45,11 +45,13 @@ def _lock_pending_event(conn, request_id):
     ).fetchone()
 
 
-def _decide(request_id, account_id, approved, reason):
+def _decide(request_id, account_id, approved, reason, confirmed_team=None):
     with db.connect_database() as conn:
         event = _lock_pending_event(conn, request_id)
         if not event:
             return False
+        if approved:
+            db.validate_locked_team(conn, event[0], confirmed_team)
         updated = conn.execute(
             """UPDATE event_moderation m SET decided_at = now(), decided_by = a.id,
                    decided_by_login = COALESCE(NULLIF(a.yandex_login, ''), 'Аккаунт №' || a.id::text),
@@ -85,6 +87,9 @@ def create_moderation_router(templates):
     @router.get(URL + '/{request_id}')
     def detail(request: Request, request_id: support.RequestId, delivery: Literal['sent', 'failed'] | None = None,
                saved: bool = False):
+        return render_detail(request, request_id, delivery=delivery, saved=saved)
+
+    def render_detail(request, request_id, *, delivery=None, saved=False, error=None):
         support._require_admin(auth.require_account(request))
         with db.connect_database() as conn:
             conn.isolation_level = IsolationLevel.REPEATABLE_READ
@@ -103,7 +108,9 @@ def create_moderation_router(templates):
             else:
                 team = ()
         return templates.TemplateResponse(request=request, name='event_moderation.html', headers=support.PRIVATE,
+            status_code=409 if error else 200,
             context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery, 'saved': saved,
+                     'roster': TeamRoster.from_results(team), 'error': error,
                      'notifications_enabled': support._telegram_settings() is not None})
 
     @router.get(URL + '/{request_id}/images/{position}')
@@ -122,7 +129,7 @@ def create_moderation_router(templates):
     @router.post(URL + '/{request_id}/decision')
     def decision(request: Request, request_id: support.RequestId,
                  action: Annotated[Literal['approve', 'reject'], Form()],
-                 reason: Annotated[str, Form(max_length=2000)] = ''):
+                 reason: Annotated[str, Form(max_length=2000)] = '', team: Annotated[str, Form()] = ''):
         account = auth.require_write(request)
         support._require_admin(account)
         approved = action == 'approve'
@@ -130,7 +137,9 @@ def create_moderation_router(templates):
         if not approved and (not reason or '\x00' in reason):
             raise HTTPException(422, 'Укажите причину отклонения.')
         try:
-            updated = _decide(request_id, account.id, approved, None if approved else reason)
+            updated = _decide(request_id, account.id, approved, None if approved else reason, team)
+        except ValueError as error:
+            return render_detail(request, request_id, error=str(error))
         except (PsycopgError, RuntimeError):
             raise HTTPException(503, 'Не удалось сохранить решение. Попробуйте ещё раз.') from None
         if not updated:

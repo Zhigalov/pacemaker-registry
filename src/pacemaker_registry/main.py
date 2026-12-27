@@ -53,7 +53,7 @@ from pacemaker_registry.rating import (
     EventRatingConfig, PaceRatingConfig, parse_pace_rating, pacemaker_rating,
 )
 from pacemaker_registry.imports import InvalidResultUrl, ResultImportError, guess_target_time
-from pacemaker_registry.models import EventStatus, RegistryEvent, ResultStatus
+from pacemaker_registry.models import EventStatus, RegistryEvent, ResultStatus, TeamRoster
 from pacemaker_registry.registry import score_result
 from pacemaker_registry.sources import load_race_result, result_source_links as _result_source_links
 from pacemaker_registry.times import format_distance, format_target_time, normalize_target_time
@@ -202,12 +202,19 @@ def _require_event_editor(account, event):
 def _event_response(request, event, *, review=None, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
-                    manual_match=None, organizer_input=None):
+                    manual_match=None, organizer_input=None, confirmed_team=None):
     try:
         is_admin = _is_admin(request)
         can_change_organizer = is_admin and event.is_public
+        team_results = get_event_results(event, include_hidden=is_admin)
+        roster = TeamRoster.from_results(team_results) if event.is_draft else None
+        if draft_settings and roster:
+            try:
+                roster.validate(confirmed_team)
+            except ValueError as exc:
+                draft_settings = False
+                error = error or str(exc)
         city_choices = get_event_city_options() if draft_settings else ()
-        team_results = get_event_results(event, include_hidden=is_admin) if not draft_settings else ()
         siblings = get_sibling_distances(event, auth.request_account(request)) if event.source_event_id else ()
         in_workflow = event.status in (EventStatus.DRAFT, EventStatus.PENDING_REVIEW)
         moderation = get_latest_moderation(event.id) if in_workflow else None
@@ -219,7 +226,7 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
                     result.score.splits_rating is not None
                     and result.time_confirmed
                     and isclose(result.score.splits_rating, 10.0, rel_tol=0.0, abs_tol=1e-9)
-                    for result in get_event_results(event)
+                    for result in team_results
                 )
     except (PsycopgError, RuntimeError) as error:
         raise HTTPException(503, "Не удалось загрузить результаты соревнования.") from error
@@ -243,6 +250,7 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
                 (event.is_public or event.is_draft or review is not None) and _can_edit_event(request, event)
             ),
             "team_results": team_results,
+            "roster": roster,
             "has_event_ranking": not event.is_outdated and any(
                 member.is_public and (member.time_confirmed or member.is_dnf) for member in team_results
             ),
@@ -387,11 +395,12 @@ def update_event_visibility(request: Request, event_id: int,
 
 
 @app.get("/events/{event_id}/draft", response_class=HTMLResponse)
-def draft_settings_page(request: Request, event_id: int, review: ReviewEditor, notice: Literal["draft"] | None = None):
+def draft_settings_page(request: Request, event_id: int, review: ReviewEditor, notice: Literal["draft"] | None = None,
+                        team: str | None = None):
     event = _load_event_or_404(request, event_id)
     if not event.is_draft and not review:
         return RedirectResponse(f"/events/{event_id}", status_code=303)
-    return _event_response(request, event, notice=notice, draft_settings=True, review=review)
+    return _event_response(request, event, notice=notice, draft_settings=True, review=review, confirmed_team=team)
 
 
 def _require_draft_editor(request, event_id, review=None):
@@ -439,13 +448,15 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
     values = pace_values = enabled = target_time_type = error = None
     metadata = {}
     body = finish_guidance = ""
+    confirmed_team = None
     images = ()
     try:
         if int(request.headers.get("content-length", "0")) > support.MAX_FORM_BYTES:
             raise ValueError("Скриншоты слишком большие. Уменьшите их и попробуйте ещё раз.")
-        async with request.form(max_files=support.MAX_FILES, max_fields=27,
+        async with request.form(max_files=support.MAX_FILES, max_fields=28,
                                 max_part_size=support.MAX_FORM_FIELD_BYTES) as fields:
             action = fields.get("action")
+            confirmed_team = fields.get("team")
             if review and action != "save":
                 raise HTTPException(409, "Решение о публикации принимается в заявке.")
             if action not in ("save", "publish", "submit"):
@@ -493,7 +504,7 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
             save_event_draft, event.id, account, target_time_type,
             action=action, config=config, pace_config=pace_config, splits_enabled=enabled,
             held_on=held_on, city=city, organizer=metadata.get("organizer", event.organizer_name),
-            body=body, finish_guidance=finish_guidance, images=images, review=review,
+            body=body, finish_guidance=finish_guidance, images=images, review=review, confirmed_team=confirmed_team,
         )
     except StarletteHTTPException as exception:
         if exception.status_code != 400:
@@ -507,7 +518,7 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
         return await run_in_threadpool(_event_response, request, event, values=values, pace_values=pace_values,
                                        splits_enabled=enabled, target_time_type=target_time_type, error=error,
                                        draft_settings=True, draft_metadata=metadata, review=review, status_code=status_code, body=body[:support.MAX_TEXT],
-                                       finish_guidance=finish_guidance[:support.MAX_TEXT])
+                                       finish_guidance=finish_guidance[:support.MAX_TEXT], confirmed_team=confirmed_team)
     if not updated:
         raise HTTPException(409, "Соревнование уже изменено. Обновите страницу.")
     if review:
@@ -515,7 +526,9 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
     if review_id is not None:
         await run_in_threadpool(support._notify, review_id, moderation=True)
         return RedirectResponse(f"/events/{event_id}?notice=submitted", status_code=303)
-    location = f"/events/{event_id}?notice=published" if action == "publish" else f"/events/{event_id}/draft?notice=draft"
+    location = f"/events/{event_id}?notice=published" if action == "publish" else f"/events/{event_id}?notice=draft"
+    if action == "save" and isinstance(confirmed_team, str) and re.fullmatch("[a-f0-9]{64}", confirmed_team):
+        location = f"/events/{event_id}/draft?notice=draft&team={confirmed_team}"
     return RedirectResponse(location, status_code=303)
 
 

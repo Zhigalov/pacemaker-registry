@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from hashlib import sha256
 from typing import Any, TYPE_CHECKING
 from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, default_event_rating
 from pacemaker_registry.times import elapsed_seconds, format_duration, format_target_time
@@ -35,6 +36,34 @@ class EventStatus(StrEnum):
             self.PENDING_REVIEW: 'На модерации',
             self.HIDDEN: 'Скрыто',
         }[self]
+
+
+@dataclass(frozen=True, slots=True)
+class TeamRoster:
+    """A confirmation covers the exact result/profile pairs displayed to the editor."""
+    count: int
+    version: str
+
+    @classmethod
+    def from_rows(cls, rows):
+        pairs = sorted(rows)
+        return cls(len({pacer for _, pacer in pairs}), sha256(str(pairs).encode()).hexdigest())
+
+    @classmethod
+    def from_results(cls, results):
+        return cls.from_rows((r.id, r.pacemaker_id) for r in results)
+
+    @property
+    def enough(self):
+        return self.count >= 3
+
+    def validate(self, confirmed_team):
+        if not self.enough:
+            raise ValueError("Добавьте всю команду дистанции. Нужны минимум три разных пейсмейкера.")
+        if not confirmed_team:
+            raise ValueError("Сверьте состав команды и подтвердите, что добавили всех пейсмейкеров.")
+        if confirmed_team != self.version:
+            raise ValueError("Состав команды изменился. Сверьте его и подтвердите заново.")
 
 
 class ResultStatus(StrEnum):

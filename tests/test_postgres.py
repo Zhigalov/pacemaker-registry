@@ -50,6 +50,23 @@ def sample(**changes):
     return replace(result, **changes)
 
 
+def team_version(event):
+    return db.TeamRoster.from_results(db.get_event_results(event)).version
+
+
+def complete_team(event, account, *, review=None):
+    count = len(db.get_event_results(event))
+    for name in ('Морозова Лидия', 'Егоров Платон', 'Соколова Вера')[count:]:
+        result = sample(athlete_name=name, source_event_id=event.source_event_id,
+                        distance_km=str(event.distance_km), checkpoints=(), chip_time='00:53:00')
+        assert db.save_race_result(result, '00:55', account, event_id=event.id, review=review).created
+    return team_version(event)
+
+
+def confirmation(html):
+    return re.search(r'name="team" value="([a-f0-9]+)"', html)[1]
+
+
 def save_published_result(result, target_time):
     return db.save_race_result(result, target_time).created
 
@@ -462,7 +479,11 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
             'SELECT image FROM event_moderation_images WHERE request_id = %s', (copied['id'],),
         ).fetchone() == (b'image',)
         assert connection.execute('SELECT count(*) FROM race_results').fetchone() == (4,)
-    assert _decide(copied['id'], author, True, None)
+    with pytest.raises(ValueError, match='минимум три'):
+        _decide(copied['id'], author, True, None)
+    admin = auth.SignedInAccount(author, 'admin', None, is_admin=True)
+    team = complete_team(pending_short, admin, review=db.ReviewEdit(copied['id'], pending_short.id, author))
+    assert _decide(copied['id'], author, True, None, team)
     assert db.get_event(pending_short.id).is_public
     assert db.get_event(pending).status == 'pending_review'
 
@@ -1118,15 +1139,10 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     page = client.get(path)
     assert "Testov First" in page.text and "Черновик" in page.text
     assert "21,1 км" in page.text
-    assert f'href="{path}/draft"' in page.text
+    assert "Добавить второго пейсмейкера" in page.text and "Вся команда добавлена" not in page.text
+    assert "Отправить на модерацию" not in client.get(path + "/draft").text
     assert "Опубликовать" not in page.text and "Оценка за финиш" not in page.text
     assert "Как получается итоговая оценка" not in page.text
-    settings = client.get(path + "/draft").text
-    assert "Отправить на модерацию" in settings and "Оценка за финиш" in settings
-    assert f'name="held_on" value="{imported_day}"' in settings
-    assert 'name="city" list="event-cities" value="Екатеринбург"' in settings
-    assert '<option value="Москва">' in settings
-    assert "Добавить в черновик" not in settings and "Как получается итоговая оценка" not in settings
     opened, = db.get_event_results(event)
     detail_path = f"/results/{opened.id}"
     assert client.get(detail_path).status_code == 200
@@ -1165,15 +1181,6 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Тайный старт" in client.get("/events?status=draft").text
 
     actor = captain
-    missing_organizer = client.post(path + "/draft", data=dict(data, action="save", organizer="   "))
-    assert missing_organizer.status_code == 422 and "Укажите организатора соревнования." in missing_organizer.text
-    invalid_date = client.post(path + "/draft", data=dict(data, action="save", held_on="2026-02-30", city="Казань"))
-    assert invalid_date.status_code == 422 and "Укажите корректную дату проведения." in invalid_date.text
-    assert 'name="city" list="event-cities" value="Казань"' in invalid_date.text
-    assert (db.get_event(event.id).held_on, db.get_event(event.id).city) == (imported_day, "Екатеринбург")
-    corrected = client.post(path + "/draft", data=dict(data, action="save", held_on=str(corrected_day),
-                                                       city="  Нижний   Новгород  "))
-    assert corrected.status_code == 303
     assert client.post(path + "/preview-result", data={"result_url": wrong.source_url}).status_code == 422
     mismatch = client.post(path + "/preview-result", data={"result_url": different_distance.source_url})
     assert mismatch.status_code == 422 and "Сначала завершите ввод этой дистанции" in mismatch.text
@@ -1190,18 +1197,38 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert db.get_pacemaker_profile(draft_only.pacemaker_id, include_rank=True).rank is None
     profile_page = client.get(f"/pacemakers/{draft_only.pacemaker_id}")
     assert profile_page.status_code == 200 and 'result-summary--draft' in profile_page.text
+    two = client.get(path).text
+    assert "Добавить третьего пейсмейкера" in two and 'name="team"' not in two
+    complete_team(event, captain)
+    team = confirmation(client.get(path).text)
+    data['team'] = team
+    settings = client.get(path + "/draft?team=" + team).text
+    assert "Отправить на модерацию" in settings and "Оценка за финиш" in settings
+    assert f'name="held_on" value="{imported_day}"' in settings
+    assert 'name="city" list="event-cities" value="Екатеринбург"' in settings
+    assert '<option value="Москва">' in settings
+    assert "Добавить в черновик" not in settings and "Как получается итоговая оценка" not in settings
+    missing_organizer = client.post(path + "/draft", data=dict(data, action="save", organizer="   "))
+    assert missing_organizer.status_code == 422 and "Укажите организатора соревнования." in missing_organizer.text
+    invalid_date = client.post(path + "/draft", data=dict(data, action="save", held_on="2026-02-30", city="Казань"))
+    assert invalid_date.status_code == 422 and "Укажите корректную дату проведения." in invalid_date.text
+    assert 'name="city" list="event-cities" value="Казань"' in invalid_date.text
+    assert (db.get_event(event.id).held_on, db.get_event(event.id).city) == (imported_day, "Екатеринбург")
+    corrected = client.post(path + "/draft", data=dict(data, action="save", held_on=str(corrected_day),
+                                                       city="  Нижний   Новгород  "))
+    assert corrected.status_code == 303
     assert client.post(path + "/draft", data=data).status_code == 403
     assert client.post(path + "/draft", data=dict(data, action="save", left_good=-200)).status_code == 422
     assert db.get_event(event.id).is_draft
     saved_response = client.post(path + "/draft", data=dict(data, action="save"))
     assert saved_response.status_code == 303
-    assert saved_response.headers["location"] == path + "/draft?notice=draft"
+    assert saved_response.headers["location"] == path + "/draft?notice=draft&team=" + team
     saved = db.get_event(event.id)
     assert saved.is_draft and saved.target_time_type == "sub_minute" and saved.formula.left_good == -11
     assert (saved.held_on, saved.city) == (corrected_day, "Нижний Новгород")
     assert saved.organizer_name == "Беговой клуб"
     actor = admin
-    assert "Опубликовать" in client.get(path + "/draft").text
+    assert "Опубликовать" in client.get(path + "/draft?team=" + team).text
     assert client.post(path + "/draft", data=dict(data, organizer="беговой  клуб")).headers["location"].endswith("?notice=published")
     assert db.get_event(event.id).status == EventStatus.AVAILABLE
     assert db.get_event_organizer_options() == [(saved.organizer_id, "Беговой клуб")]
@@ -1229,7 +1256,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.get(path + "/draft").headers["location"] == path
     assert "Тайный старт" in client.get("/events?status=available").text
     assert "Тайный старт" not in client.get("/events?status=draft").text
-    assert db.load_registry(event_id=event.id).result_count == 2
+    assert db.load_registry(event_id=event.id).result_count == 3
     assert db.get_pacemaker_profile(draft_only.pacemaker_id, include_rank=True).rank is not None
     assert client.post("/results", data=result_form).status_code == 403
     actor = captain
@@ -1393,7 +1420,8 @@ def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(databa
     assert client.post(form, data=dict(data, intent='save', event_id=event_id)).status_code == 422
     actor = admin
     assert db.save_event_draft(event_id, admin, 'round', action='publish', config=None, pace_config=None,
-                              splits_enabled=False, held_on=event.held_on, city=None, organizer='Клуб')[0]
+                              splits_enabled=False, held_on=event.held_on, city=None, organizer='Клуб',
+                              confirmed_team=complete_team(event, admin))[0]
     actor = None
     result_url = f'/results/{dnf.id}'
     assert client.post(form, data=data).status_code == 401
@@ -1402,8 +1430,8 @@ def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(databa
     result_page = client.get(result_url)
     assert '0 из 10' in result_page.text and 'data-rating-widget' not in result_page.text
     profile = db.get_pacemaker_profile(dnf.pacemaker_id, include_rank=True, include_statistics=True)
-    assert profile.rank == 1 and profile.statistics is None and not profile.achievements
-    assert db.load_registry(event_id=event_id).result_count == 1
+    assert profile.rank == 3 and profile.statistics is None and not profile.achievements
+    assert db.load_registry(event_id=event_id).result_count == 3
 
     # A corrected protocol can turn the same entry into an ordinary finish.
     actor = captain
@@ -1419,7 +1447,7 @@ def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(databa
     corrected = client.post('/results', data={'result_url': official.source_url, 'target_time': '00:50',
                                              'event_id': event_id, 'complete_manual_id': dnf.id})
     assert corrected.status_code == 303
-    updated, = db.get_event_results(db.get_event(event_id))
+    updated, = [r for r in db.get_event_results(db.get_event(event_id)) if r.id == dnf.id]
     assert updated.id == dnf.id and not updated.is_dnf and updated.chip_time == official.chip_time
 
     official = replace(official, athlete_name='Петров Пётр', source_participant_id=str(uuid4()),
@@ -1491,9 +1519,10 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
                                 time_confirmed='', split_distance=[], split_time=[])
     assert client.post('/add/manual', data=without_confirmation).status_code == 303
     assert db.save_event_draft(event_id, admin, 'round', action='publish', config=None, pace_config=None,
-                              splits_enabled=True, held_on=held_on, city=None, organizer="Беговой клуб")[0]
+                              splits_enabled=True, held_on=held_on, city=None, organizer="Беговой клуб",
+                              confirmed_team=complete_team(db.get_event(event_id), admin))[0]
     other, = [result for result in db.get_event_results(db.get_event(event_id)) if not result.time_confirmed]
-    assert db.load_registry(event_id=event_id).result_count == 1
+    assert db.load_registry(event_id=event_id).result_count == 2
     assert db.get_pacemaker_profile(other.pacemaker_id, include_rank=True).rank is None
     assert 'Добавлено вручную' in client.get(f'/pacemakers/{pacer.pacemaker_id}').text
     details_page = client.get(f'/results/{other.id}').text
@@ -1518,7 +1547,7 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
     assert completed.result.is_manual and completed.result.time_confirmed
     assert completed.result.target_time == '00:50' and completed.result.chip_time == '00:50:11'
     assert completed.source_url == official.source_url
-    assert db.load_registry(event_id=event_id).result_count == 2
+    assert db.load_registry(event_id=event_id).result_count == 3
     assert db.get_event(event_id).source_event_id == 'official'
 
 
@@ -1561,7 +1590,7 @@ def test_delete_draft_with_results_and_moderation_history(database, monkeypatch,
     assert 'Лесной город' in db.get_event_city_options()
     assert 'Лесной город' in db.get_profile_choices()['cities']
     saved, request_id = db.save_event_draft(
-        draft.id, owner, 'round', action='submit', config=None, pace_config=None, splits_enabled=False,
+        draft.id, owner, 'round', action='submit', confirmed_team=complete_team(draft, owner), config=None, pace_config=None, splits_enabled=False,
         held_on=None, city='лесной город', organizer='Беговой клуб', body='Команда', images=(b'image',),
     )
     assert saved and db.get_event(draft.id).city == 'Лесной город'
@@ -1624,7 +1653,7 @@ def test_delete_individual_result_from_draft(database, monkeypatch, admin_sessio
     actor = captain
     assert client.post(f'{draft_path}/draft/results/{published.id}/delete', data={'confirm': 'yes'}).status_code == 409
     submitted, request_id = db.save_event_draft(
-        draft.id, captain, 'round', action='submit', config=None, pace_config=None, splits_enabled=False,
+        draft.id, captain, 'round', action='submit', confirmed_team=complete_team(draft, captain), config=None, pace_config=None, splits_enabled=False,
         held_on=None, city=None, organizer='Беговой клуб', body='Команда',
     )
     assert submitted
@@ -1637,7 +1666,9 @@ def test_delete_individual_result_from_draft(database, monkeypatch, admin_sessio
     assert 'Результат удалён.' in client.get(response.headers['location']).text
     assert db.get_result_details(saved.id) is None
     assert db.get_pacemaker_profile(saved.pacemaker_id) is not None
-    assert [entry.id for entry in db.get_event_results(draft)] == [remaining.id]
+    kept, extra = db.get_event_results(draft)
+    assert kept.id == remaining.id
+    assert db.delete_draft_result(draft.id, extra.id, captain.id)
     assert db.get_result_details(published.id) is not None
     assert client.post(path, data={'confirm': 'yes'}).status_code == 409
     actor = admin
@@ -1647,7 +1678,7 @@ def test_delete_individual_result_from_draft(database, monkeypatch, admin_sessio
                        data={'confirm': 'yes'}).status_code == 303
     assert not db.get_event_results(draft)
     empty = client.get(draft_path)
-    assert empty.status_code == 200 and 'Добавьте хотя бы одного пейсмейкера' in empty.text
+    assert empty.status_code == 200 and 'Добавить первого пейсмейкера' in empty.text
     assert 'Перейти к настройкам' not in empty.text
     assert db.save_race_result(first, '00:50', captain, event_id=draft.id).created
 
@@ -1673,7 +1704,7 @@ def test_hidden_events_and_results_keep_history_and_recalculate_rating(database,
                                chip_time='00:50:40'), '00:50')
     draft = db.save_race_result(sample(source_event_id='draft', event_name='Новый старт'), '00:50', captain).event
     pending = db.save_race_result(sample(source_event_id='pending', event_name='Следующий старт'), '00:50', captain).event
-    assert db.save_event_draft(pending.id, captain, 'round', action='submit', config=None, pace_config=None,
+    assert db.save_event_draft(pending.id, captain, 'round', action='submit', confirmed_team=complete_team(pending, captain), config=None, pace_config=None,
                               splits_enabled=False, held_on=None, city=None, organizer='Беговой клуб', body='Команда')[0]
     with database() as connection:
         connection.execute('UPDATE events SET captain_account_id = %s WHERE id = %s', (captain_id, event.id))
@@ -1757,7 +1788,8 @@ def test_draft_splits_default_and_explicit_choice(database, admin_session, monke
     monkeypatch.setattr(auth, "request_account", lambda _: account)
     checkpoints = () if pace is None else (Checkpoint("10", "10", "50:00", pace),)
     event = db.save_race_result(sample(checkpoints=checkpoints), "00:50", account).event
-    path = f"/events/{event.id}/draft"
+    team = complete_team(event, account)
+    path = f"/events/{event.id}/draft?team={team}"
     client = TestClient(app, follow_redirects=False)
 
     def checked():
@@ -1767,7 +1799,7 @@ def test_draft_splits_default_and_explicit_choice(database, admin_session, monke
 
     assert checked() == default_enabled
     manual = not default_enabled
-    data = {"action": "save", "target_time_type": "round", "splits_enabled": str(manual).lower(),
+    data = {"action": "save", "team": team, "target_time_type": "round", "splits_enabled": str(manual).lower(),
             "organizer": "Беговой клуб",
             **asdict(EventRatingConfig()), **asdict(PaceRatingConfig())}
     assert client.post(path, data=data).status_code == 303
@@ -1859,11 +1891,11 @@ def test_achievements_follow_published_history_and_admin_overrides(database):
     assert db.update_result_target_time(result.id, '00:50', '00:50', ideal_finish_time='00:50:07')
     assert not db.get_pacemaker_profile(pacer.id).achievements
     submitted, request_id = db.save_event_draft(draft.id, captain, 'round',
-        action='submit', config=None, pace_config=None, splits_enabled=False,
+        action='submit', confirmed_team=complete_team(draft, captain), config=None, pace_config=None, splits_enabled=False,
         held_on=None, city=None, organizer='Беговой клуб', body='Список команды')
     assert submitted
     assert not db.load_registry().pacemakers[0].achievements
-    assert _decide(request_id, admin_id, True, None)
+    assert _decide(request_id, admin_id, True, None, team_version(draft))
     assert db.get_pacemaker_profile(pacer.id).achievements == ('exact_finish', 'finishes_5')
     assert not db.save_race_result(exact, '00:50', captain, event_id=draft.id).created
 
@@ -2242,6 +2274,63 @@ def test_support_submission_notification_and_admin_resolution(database, admin_se
     assert f'href="{path}"' in client.get('/admin/support?status=closed&page=2').text
 
 
+@pytest.mark.parametrize('admin', [False, True])
+def test_draft_requires_distinct_and_current_team(database, monkeypatch, admin):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry import main, support
+
+    migrate.migrate()
+    with database() as connection:
+        uid, = connection.execute(
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('author', %s) RETURNING id", (admin,)
+        ).fetchone()
+    actor = auth.SignedInAccount(uid, 'author', None, is_admin=admin)
+    monkeypatch.setattr(auth, 'request_account', lambda _: actor)
+    sent = []
+    monkeypatch.setattr(support, '_notify', lambda rid, **kwargs: sent.append(rid))
+    monkeypatch.setattr(auth, "oauth_settings", lambda: ("test-client", "http://test"))
+    client = TestClient(main.app, follow_redirects=False, headers={"origin": "http://test"})
+    event = db.save_race_result(sample(), '00:50', actor).event
+    url = f'/events/{event.id}'
+    settings = url + '/draft'
+    payload = dict(asdict(EventRatingConfig()), action='publish' if admin else 'submit',
+                   target_time_type='round', organizer='Клуб', body='Команда', finish_guidance='Ровно')
+
+    def blocked(message):
+        response = client.post(settings, data=payload)
+        assert response.status_code == 422 and message in response.text
+        assert db.get_event(event.id).is_draft and db.get_latest_moderation(event.id) is None
+        assert not sent
+
+    assert 'всю команду' in client.get('/add').text
+    assert 'Добавить второго' in client.get(url).text
+    assert client.post(settings, data=dict(payload, action='save')).status_code == 303
+    blocked('минимум три')
+    db.save_race_result(sample(), '00:50', actor, event_id=event.id)
+    db.save_race_result(sample(athlete_name='Второй Пейсер'), '00:50', actor, event_id=event.id)
+    assert len(db.get_event_results(event)) == 3
+    assert 'Добавить третьего' in client.get(url).text
+    assert 'data-draft-settings' not in client.get(settings).text
+    blocked('минимум три')
+    db.save_race_result(sample(athlete_name='Третий Пейсер'), '00:55', actor, event_id=event.id)
+    page = client.get(url).text
+    assert 'Добавить ещё пейсмейкера' in page and 'Вся команда добавлена' in page
+    assert '00:50:00 × <strong>2</strong>' in page
+    blocked('Сверьте состав')
+    payload['team'] = confirmation(page)
+    assert 'data-draft-settings' in client.get(settings, params={'team': payload['team']}).text
+    last = db.get_event_results(event)[-1]
+    assert db.delete_draft_result(event.id, last.id, actor.id)
+    blocked('минимум три')
+    db.save_race_result(sample(athlete_name='Четвёртый Пейсер'), '00:55', actor, event_id=event.id)
+    blocked('Состав команды изменился')
+    assert 'data-draft-settings' not in client.get(settings, params={'team': payload['team']}).text
+    payload['team'] = confirmation(client.get(url).text)
+    assert client.post(settings, data=payload).status_code == 303
+    assert db.get_event(event.id).status == ('available' if admin else 'pending_review')
+    assert len(sent) == (0 if admin else 1)
+
+
 @pytest.mark.parametrize('attach_on_resubmit', [False, True])
 def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_on_resubmit):
     from io import BytesIO
@@ -2274,13 +2363,14 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     saved = db.save_race_result(result, '00:50', captain)
     event_id = saved.event.id
     db.save_race_result(sample(athlete_name='Другой Участник'), '00:51', captain, event_id=event_id)
+    team = complete_team(saved.event, captain)
     entry = db.get_event_results(saved.event)[0]
     page = f'/events/{event_id}'
     draft = page + '/draft'
     inbox = '/admin/support'
     finish_guidance = 'От −30 до 0 секунд отлично, от −60 до −30 хорошо.'
     held_on = date.today() - timedelta(days=7)
-    payload = {'target_time_type': 'round', 'action': 'submit', 'finish_guidance': finish_guidance,
+    payload = {'target_time_type': 'round', 'action': 'submit', 'team': team, 'finish_guidance': finish_guidance,
                'organizer': 'Беговой клуб',
                'held_on': str(held_on), 'city': 'Казань', 'splits_enabled': ['false', 'true'],
                **asdict(EventRatingConfig()), **asdict(PaceRatingConfig())}
@@ -2384,11 +2474,11 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     assert 'Список команды &lt;текст&gt;' in detail
     assert '&lt;финиш&gt;' in detail
     assert detail.count('alt="Открыть изображение ') == image_count
-    assert client.post(new_review + '/decision', data={'action': 'approve'}).status_code == 303
+    assert client.post(new_review + '/decision', data={'action': 'approve', 'team': confirmation(detail)}).status_code == 303
     actor = None
     assert 'Опубликовано' in client.get(page).text
     assert (db.get_event(event_id).held_on, db.get_event(event_id).city) == (held_on, 'Казань')
-    assert db.load_registry(event_id=event_id).result_count == 2
+    assert db.load_registry(event_id=event_id).result_count == 3
 
 
 def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_session, monkeypatch):
@@ -2407,7 +2497,7 @@ def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_s
     monkeypatch.setattr(auth, 'request_account', lambda request: actor)
     event = db.save_race_result(sample(), '00:50', captain).event
     _, review_id = db.save_event_draft(
-        event.id, captain, 'round', action='submit', config=EventRatingConfig(), pace_config=None,
+        event.id, captain, 'round', action='submit', confirmed_team=complete_team(event, captain), config=EventRatingConfig(), pace_config=None,
         splits_enabled=False, held_on=date.today(), city='Мышкин', organizer='Организатор',
         body='Вся команда', finish_guidance='Финиш в пределах допуска',
     )
@@ -2473,7 +2563,7 @@ def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_s
                          ('/add/manual' + edit + '&dnf=true', dict(athlete_name='Четвёртый Пейсмейкер'))]:
         response = client.post(path, data={**manual_form, **fields})
         assert response.headers['location'] == added
-    first, second, third, fourth = db.get_event_results(pending)
+    first, _, _, second, third, fourth = db.get_event_results(pending)
     result = f'/results/{first.id}'
     assert f'href="{result}{edit}"' in client.get(page + edit).text
     assert 'Настройки финиша' in client.get(result + edit).text
@@ -2494,15 +2584,18 @@ def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_s
     assert updated.splits_enabled and updated.formula.left_good == -11
     assert db.get_latest_moderation(event.id) == review
     assert updated.status == pending.status == EventStatus.PENDING_REVIEW
-    assert len(db.get_event_results(updated)) == 3
+    assert len(db.get_event_results(updated)) == 5
     assert db.load_registry(event_id=event.id).result_count == 0
-    assert client.post(inbox + '/decision', data={'action': 'approve'}).status_code == 303
+    stale = client.post(inbox + '/decision', data={'action': 'approve', 'team': confirmation(actions)})
+    assert stale.status_code == 409 and 'Состав команды изменился' in stale.text
+    latest = confirmation(stale.text)
+    assert client.post(inbox + '/decision', data={'action': 'approve', 'team': latest}).status_code == 303
     closed = client.get(inbox).text
     assert f'href="{page}"' in closed
     assert 'edit_review' not in closed and 'moderation-decision' not in closed
     assert client.post('/results' + edit, data=form).status_code == 409
     assert client.post(settings, data=payload).status_code == 409
-    assert len(db.get_event_results(db.get_event(event.id))) == 3
+    assert len(db.get_event_results(db.get_event(event.id))) == 5
 
 
 def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session, monkeypatch):
@@ -2534,9 +2627,10 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
 
     event = db.save_race_result(sample(), '00:50', captain).event
     url = f'/events/{event.id}'
-    settings_url = url + '/draft'
+    team = complete_team(event, captain)
+    settings_url = url + '/draft?team=' + team
     inbox_url = '/admin/support'
-    payload = {'target_time_type': 'round', 'action': 'submit', 'body': 'Ссылка на весь состав',
+    payload = {'target_time_type': 'round', 'action': 'submit', 'team': team, 'body': 'Ссылка на весь состав',
                'organizer': 'Беговой клуб',
                'finish_guidance': 'Финишировать за 30 секунд до времени на флаге.',
                **asdict(EventRatingConfig())}
@@ -2570,7 +2664,7 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     assert client.post(withdraw_url).status_code == 409
     assert db.get_event(event.id).is_draft
     assert db.get_latest_moderation(event.id)['withdrawn_at'] is not None
-    assert 'Перейти к настройкам' in client.get(withdrawn.headers['location']).text
+    assert 'Вся команда добавлена' in client.get(withdrawn.headers['location']).text
     assert '>Ссылка на весь состав</textarea>' in client.get(settings_url).text
     assert f'>{payload["finish_guidance"]}</textarea>' in client.get(settings_url).text
     assert client.post(settings_url, data=dict(payload, action='save')).status_code == 303
@@ -2592,13 +2686,13 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     assert current != review_id and db.get_event(event.id).status == EventStatus.PENDING_REVIEW
     actor = admin
     assert client.get(f'{url}?edit_review={current}').status_code == 200
-    assert client.post(f'{settings_url}?edit_review={review_id}', data=dict(payload, action='save')).status_code == 409
+    assert client.post(f'{settings_url}&edit_review={review_id}', data=dict(payload, action='save')).status_code == 409
     with pytest.raises(ValueError, match='уже изменена'):
         db.save_race_result(sample(), '00:50', admin, event_id=event.id,
                             review=db.ReviewEdit(review_id, event.id, admin.id))
     with ThreadPoolExecutor(max_workers=2) as pool:
         revoke = pool.submit(moderation._withdraw, event.id, current, captain.id)
-        approval = pool.submit(moderation._decide, current, admin.id, True, None)
+        approval = pool.submit(moderation._decide, current, admin.id, True, None, team)
         succeeded = revoke.result()
         assert approval.result() != succeeded
     assert db.get_event(event.id).status == (EventStatus.DRAFT if succeeded else EventStatus.AVAILABLE)

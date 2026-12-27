@@ -16,7 +16,7 @@ from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_
 
 from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, pacemaker_rating, parse_event_rating, parse_pace_rating
 from pacemaker_registry.names import matches_name, name_key, normalize_name, read_name_rules
-from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, ResultStatus, PacemakerProfile
+from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, ResultStatus, PacemakerProfile, TeamRoster
 from pacemaker_registry.performance_stats import performance_statistics, recent_performances
 from pacemaker_registry.registry import score_result, _sort_pacemakers
 from pacemaker_registry.times import format_distance, normalize_target_time, target_seconds
@@ -987,7 +987,16 @@ def save_event_organizer(event_id: int, admin_id: int, organizer: str) -> bool:
         return True
 
 
+def validate_locked_team(connection, event_id, confirmed_team):
+    # Imports and removals also lock the event. Read the roster only after acquiring that lock.
+    rows = connection.execute(
+        'SELECT id, pacemaker_id FROM race_results WHERE event_id = %s', (event_id,),
+    ).fetchall()
+    TeamRoster.from_rows(rows).validate(confirmed_team)
+
+
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
+                     confirmed_team=None,
                      held_on, city, organizer, body='', finish_guidance='', images=(), review: ReviewEdit | None = None):
     organizer = _event_organizer_name(organizer)
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
@@ -1004,7 +1013,6 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
                FROM accounts a
                WHERE e.id = %s AND e.status = %s AND a.id = %s
                AND (a.is_admin OR (e.captain_account_id = a.id AND %s <> 'publish'))
-               AND EXISTS (SELECT 1 FROM race_results rr WHERE rr.event_id = e.id)
                RETURNING COALESCE(NULLIF(a.yandex_login, ''), 'Аккаунт №' || a.id::text)""",
             (target_time_type, status,
              Jsonb(asdict(config)) if config is not None else None,
@@ -1013,6 +1021,8 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         ).fetchone()
         if not updated:
             return False, None
+        if action in ('submit', 'publish'):
+            validate_locked_team(connection, event_id, confirmed_team)
         _set_event_organizer(connection, event_id, organizer)
         if city:
             canonical_city = _save_event_city(connection, city)

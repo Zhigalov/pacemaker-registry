@@ -12,6 +12,9 @@
 <section class="form-card" aria-labelledby="manual-title">
   <a class="quiet-link" href="{{ '/events/' ~ review.event_id ~ '?edit_review=' ~ review.id if review else '/events/' ~ event.id if event else '/add' }}">← {{ 'К соревнованию' if event or review else 'Добавление по ссылке' }}</a>
   <h1 id="manual-title">{{ title }}</h1>
+  {% if not review %}
+  <div data-team-requirement{% if event and not event.is_draft %} hidden{% endif %}>{% include '_team_requirement.html' %}</div>
+  {% endif %}
   {% if manual_dnf %}<p class="event-note">Укажите пейсмейкера, который стартовал и сошёл с дистанции.</p>{% endif %}
   {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="{{ manual_action }}" class="manual-result-form" data-manual-result data-max-checkpoints="{{ max_checkpoints }}">
@@ -25,7 +28,7 @@
       {% else %}
       {% call suggest_filter('event', 'Соревнование', 'Новое соревнование', 'Выбрать новое соревнование', 'Соревнования не найдены', values.event_id|int or none) %}
         {% for race in events %}
-          <option value="{{ race.id }}" data-distance="{{ race.distance_km if race.distance_km is not none else '' }}"{% if values.event_id|int == race.id %} selected{% endif %}>{{ race.name }}{% if race.event_date %} · {{ race.event_date.strftime('%d.%m.%Y') }}{% endif %}{% if not race.is_public %} · {{ race.status_label }}{% endif %}</option>
+          <option value="{{ race.id }}" data-distance="{{ race.distance_km if race.distance_km is not none else '' }}"{% if race.is_public %} data-published{% endif %}{% if values.event_id|int == race.id %} selected{% endif %}>{{ race.name }}{% if race.event_date %} · {{ race.event_date.strftime('%d.%m.%Y') }}{% endif %}{% if not race.is_public %} · {{ race.status_label }}{% endif %}</option>
         {% endfor %}
       {% endcall %}
       <label data-new-event>Название соревнования

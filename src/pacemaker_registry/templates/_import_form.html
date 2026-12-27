@@ -1,5 +1,5 @@
   <form class="result-form js-fetch-result" method="post" action="{{ import_action }}">
-    <label for="result-url">Ссылка на страницу участника</label>
+    <label for="result-url">{{ import_label | default('Ссылка на страницу участника') }}</label>
     <div class="form-row">
       <input
         id="result-url"
@@ -10,7 +10,7 @@
         autocomplete="off"
         inputmode="url"
         {% if not embedded %}aria-describedby="import-url-hint"{% endif %}
-        placeholder="Ссылка на результат RussiaRunning или RUNC"
+        placeholder="Ссылка из RussiaRunning или RUNC"
         value="{{ result_url }}"
       >
       <button class="button button--primary loading-button" type="submit">
