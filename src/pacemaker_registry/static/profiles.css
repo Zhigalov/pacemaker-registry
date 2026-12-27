@@ -341,7 +341,9 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
   font: inherit;
 }
 .annual-trigger { padding: .35rem .5rem; font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pacemaker-profile .annual-trigger { margin-top: .3rem; }
+.pacemaker-profile .annual-trigger { margin-top: .3rem; padding-inline: .4rem; color: var(--muted); }
+.pacemaker-profile .annual-trigger strong { color: var(--accent); }
+.annual-rank { margin-right: .15rem; padding-right: .375rem; border-right: 1px solid var(--muted); }
 .annual-trigger:hover, .annual-close:hover { background: var(--accent-selected); }
 .annual-rating {
   width: min(41rem, calc(100vw - 1.5rem));

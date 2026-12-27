@@ -530,7 +530,7 @@ def test_annual_ranking_and_outdated_events(database):
     with TestClient(app) as client:
         for url in ('/?q=Alpha', '/?q=Alpha&fragment=true', f'/pacemakers/{alpha.id}'):
             html = client.get(url).text
-            assert 'Рейтинг <strong>92,50</strong>' in html
+            assert 'Рейтинг 92,50 из 100.' in html
             assert '1 за год · макс. 2' in html
             assert html.count('class="annual-component"') == 4
             assert f'popovertarget="annual-{alpha.id}"' in html
@@ -2030,7 +2030,7 @@ def test_registry_ignores_legacy_formula_and_keeps_pagination(database):
     assert page.index('First Runner') < page.index('Second Runner')
     assert 'name="formula"' not in page
     assert 'rating-meter' not in page
-    assert 'Место <strong>1</strong>' in page
+    assert '<strong class="annual-rank">#1</strong>' in page
     assert 'page=2' in page
     for legacy in ('median', 'unknown'):
         old_page = client.get('/', params={'formula': legacy}).raise_for_status().text
@@ -2041,7 +2041,7 @@ def test_registry_ignores_legacy_formula_and_keeps_pagination(database):
     assert 'Место в общем рейтинге <strong>1</strong>' in profile
     assert 'formula=' not in profile
     fragment = client.get('/?formula=experience&page=2&fragment=true').raise_for_status().text
-    assert 'Место <strong>26</strong>' in fragment
+    assert '<strong class="annual-rank">#26</strong>' in fragment
     assert 'formula=' not in fragment
 
 
@@ -2781,7 +2781,7 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
                                        'formula': 'median', 'distance_km': '10', 'min_events': 2})
     assert response.status_code == 200
     assert f'<option value="{city_id}" selected>Орёл</option>' in response.text
-    assert 'Место <strong>2</strong>' in response.text
+    assert '<strong class="annual-rank">#2</strong>' in response.text
     next_url = unescape(re.search(r'href="([^"]+)" data-next-page', response.text).group(1))
     for value in (f'city_id={city_id}', 'min_events=2', 'distance_km=10'):
         assert value in next_url
@@ -2789,7 +2789,7 @@ def test_registry_city_filter_and_navigation(database, monkeypatch):
     assert fragment.status_code == 200
     assert 'Иванов' in fragment.text and 'Виктор' not in fragment.text and 'Глеб' not in fragment.text
     assert f'city_id={city_id}' in fragment.text
-    assert 'Место <strong>3</strong>' in fragment.text
+    assert '<strong class="annual-rank">#3</strong>' in fragment.text
 
 
 def test_registry_linked_profiles_filter_and_navigation(database, monkeypatch):

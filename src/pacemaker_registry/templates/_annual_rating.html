@@ -8,13 +8,15 @@
   </div>
 {% endmacro %}
 
-{% macro annual_rating(pacer) %}
+{% macro annual_rating(pacer, rank=none) %}
   {% set score = pacer.breakdown %}
   {% if score %}
     {% set key = "annual-" ~ pacer.id %}
     <button class="annual-trigger" type="button" popovertarget="{{ key }}"
-            aria-label="Рейтинг {{ points(score.total) }} из 100. Из чего сложился рейтинг — {{ pacer.full_name }}">
-      Рейтинг <strong>{{ points(score.total) }}</strong> / 100 <span aria-hidden="true">ⓘ</span>
+            title="Из чего сложился рейтинг"
+            aria-label="{% if rank is not none %}Место {{ rank }}. {% endif %}Рейтинг {{ points(score.total) }} из 100. Из чего сложился рейтинг — {{ pacer.full_name }}">
+      {% if rank is not none %}<strong class="annual-rank">#{{ rank }}</strong>{% else %}Рейтинг{% endif %}
+      <strong>{{ points(score.total) }}</strong> / 100 <span aria-hidden="true">ⓘ</span>
     </button>
     <section class="annual-rating" popover id="{{ key }}" aria-labelledby="{{ key }}-name">
       <button class="annual-close" type="button" popovertarget="{{ key }}" popovertargetaction="hide" aria-label="Закрыть">×</button>
