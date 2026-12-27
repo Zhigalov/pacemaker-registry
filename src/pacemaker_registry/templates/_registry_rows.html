@@ -1,6 +1,6 @@
 {% from '_result_card.html' import result_card %}
 {% from '_achievement.html' import achievement_list %}
-{% from '_annual_rating.html' import annual_rating %}
+{% from '_annual_rating.html' import points %}
           {% for pacemaker in visible_pacemakers %}
             <article class="pacemaker-row">
               <header class="pacemaker-profile">
@@ -11,7 +11,13 @@
                 </a>
                 <div>
                   <h2><a class="pacemaker-name-link" href="/pacemakers/{{ pacemaker.id }}">{{ pacemaker.full_name }}</a></h2>
-                  {{ annual_rating(pacemaker, rank=pacemaker.rank) }}
+                  {% if pacemaker.rank is not none %}
+                  {% set total = points(pacemaker.rating) %}
+                  <a class="annual-link" href="/pacemakers/{{ pacemaker.id }}#rating"
+                     aria-label="Место {{ pacemaker.rank }}. Рейтинг {{ total }} из 100. Расчёт в профиле — {{ pacemaker.full_name }}">
+                    <strong class="annual-rank">#{{ pacemaker.rank }}</strong> <strong>{{ total }}</strong> / 100 →
+                  </a>
+                  {% endif %}
                   {{ achievement_list(pacemaker.achievements) }}
                 </div>
               </header>

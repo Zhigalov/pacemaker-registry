@@ -528,12 +528,17 @@ def test_annual_ranking_and_outdated_events(database):
     assert profile.rank == 2 and profile.rating == alpha.rating and len(profile.results) == 3
     assert profile.breakdown == alpha.breakdown
     with TestClient(app) as client:
-        for url in ('/?q=Alpha', '/?q=Alpha&fragment=true', f'/pacemakers/{alpha.id}'):
-            html = client.get(url).text
+        for url in ('/?q=Alpha', '/?q=Alpha&fragment=true'):
+            html = client.get(url).raise_for_status().text
             assert 'Рейтинг 92,50 из 100.' in html
-            assert '1 за год · макс. 2' in html
-            assert html.count('class="annual-component"') == 4
-            assert f'popovertarget="annual-{alpha.id}"' in html
+            assert f'href="/pacemakers/{alpha.id}#rating"' in html
+            assert 'annual-component' not in html and 'popovertarget' not in html
+        html = client.get(f'/pacemakers/{alpha.id}').raise_for_status().text
+        intro = html.split('class="profile-intro"', 1)[1].split('class="profile-information"', 1)[0]
+        assert 'id="rating"' in intro and 'popover' not in intro
+        assert '<b>92,50</b> / 100' in intro and '1 за год · макс. 2' in intro
+        assert intro.count('class="annual-component"') == 4
+        assert 'href="/about#rating-formulas"' in intro
 
     old, undated = sorted(db.list_events(status='outdated'), key=lambda event: event.source_event_id)
     assert [old.source_event_id, undated.source_event_id] == ['old', 'old-undated']

@@ -2,40 +2,29 @@
 
 {% macro component(label, fact, value, limit) %}
   <div class="annual-component">
-    <strong>{{ label }}</strong><span>{{ fact }}</span>
+    <strong>{{ label }}</strong><span><b>{{ points(value) }}</b> / {{ limit }}</span>
     <progress aria-label="{{ label }}" value="{{ value }}" max="{{ limit }}"></progress>
-    <span><b>{{ points(value) }}</b> / {{ limit }}</span>
+    <span>{{ fact }}</span>
   </div>
 {% endmacro %}
 
-{% macro annual_rating(pacer, rank=none) %}
-  {% set score = pacer.breakdown %}
-  {% if score %}
-    {% set key = "annual-" ~ pacer.id %}
-    <button class="annual-trigger" type="button" popovertarget="{{ key }}"
-            title="Из чего сложился рейтинг"
-            aria-label="{% if rank is not none %}Место {{ rank }}. {% endif %}Рейтинг {{ points(score.total) }} из 100. Из чего сложился рейтинг — {{ pacer.full_name }}">
-      {% if rank is not none %}<strong class="annual-rank">#{{ rank }}</strong>{% else %}Рейтинг{% endif %}
-      <strong>{{ points(score.total) }}</strong> / 100 <span aria-hidden="true">ⓘ</span>
-    </button>
-    <section class="annual-rating" popover id="{{ key }}" aria-labelledby="{{ key }}-name">
-      <button class="annual-close" type="button" popovertarget="{{ key }}" popovertargetaction="hide" aria-label="Закрыть">×</button>
-      <div class="annual-heading">
-        <div><small>Рейтинг за последний год</small><h3 id="{{ key }}-name">{{ pacer.full_name }}</h3></div>
-        <span><b>{{ points(score.total) }}</b> / 100</span>
-      </div>
-      {{ component("Качество", points(score.average) ~ " из 10", score.quality, 85) }}
+{% macro annual_rating(score) %}
+  <section class="annual-rating" id="rating" aria-labelledby="annual-title">
+    <div class="annual-heading">
+      <h2 id="annual-title">Рейтинг за год</h2>
+      <span><b>{{ points(score.total) }}</b> / 100</span>
+      <a href="/about#rating-formulas">Как считается рейтинг</a>
+    </div>
+    <div class="annual-components">
+      {{ component("Качество", points(score.average) ~ " из 10 в среднем", score.quality, 85) }}
       {{ component("Успешные старты", score.successful ~ " за год · макс. " ~ score.max_successful, score.starts, 10) }}
       {{ component("Дистанция", (score.longest_km|format_distance ~ " км") if score.longest_km else "—", score.distance, 3) }}
       {{ component("Целевой темп", (score.fastest_pace|round(0, "ceil")|int|format_elapsed_time ~ "/км") if score.fastest_pace else "—", score.speed, 2) }}
-      {% if score.penalty %}
-        <div class="annual-penalty">Повторные серьёзные промахи <strong>−{{ points(score.penalty) }}</strong></div>
-      {% endif %}
-      <footer>
-        <span>За успешный старт нужно получить не меньше 8 баллов. Максимум стартов считаем по всему реестру.
-        {% if score.has_misses %}При расчёте качества смягчаем оценки ниже 6.{% endif %}</span>
-        <a href="/about#rating-formulas">Как считается рейтинг</a>
-      </footer>
-    </section>
-  {% endif %}
+    </div>
+    {% if score.penalty %}
+      <div class="annual-penalty">Повторные серьёзные промахи <strong>−{{ points(score.penalty) }}</strong></div>
+    {% endif %}
+    <p>Успешный старт — от 8 баллов. Максимум стартов считаем по всему реестру.
+      {% if score.has_misses %}При расчёте качества смягчаем оценки ниже 6.{% endif %}</p>
+  </section>
 {% endmacro %}

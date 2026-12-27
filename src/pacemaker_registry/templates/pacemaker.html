@@ -29,7 +29,6 @@
         <span class="event-status event-status--hidden">Скрыт из рейтинга</span>
       {% elif profile.rank is not none %}
         <span class="pacemaker-rank">Место в общем рейтинге <strong>{{ profile.rank }}</strong></span>
-        {{ annual_rating(profile) }}
       {% endif %}
       {% if profile.city_id %}
         <a href="/?city_id={{ profile.city_id }}"><span aria-hidden="true">⌖</span> {{ profile.city }}</a>
@@ -69,6 +68,9 @@
     {% endif %}
     {% if can_link_profile %}<a class="button profile-secondary-action" href="/account/profile?candidate_id={{ profile.id }}">Это я</a>{% endif %}
   </div>
+  {% endif %}
+  {% if profile.breakdown and not profile.registry_hidden %}
+    {{ annual_rating(profile.breakdown) }}
   {% endif %}
 </section>
 <div class="profile-information">

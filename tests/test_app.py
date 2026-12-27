@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -9,7 +7,6 @@ from pacemaker_registry.db import (
     RegistryPacemaker,
 )
 from pacemaker_registry.models import RegistryCard
-from pacemaker_registry.rating import RatingBreakdown
 from pacemaker_registry.main import app, asset_url
 from pacemaker_registry.imports import Checkpoint, RaceResult
 
@@ -29,16 +26,14 @@ def anyio_backend() -> str:
 
 @pytest.mark.anyio
 async def test_home_page_is_rendered(monkeypatch) -> None:
-    score = RatingBreakdown(9.2, 1, 1, Decimal("21.1"), Decimal("324"), False, 0)
     registry = Registry(
         pacemakers=(
             RegistryPacemaker(
                 id=1,
                 full_name="Жигалов Сергей",
                 initials="ЖС",
-                rating=score.total,
+                rating=91.2,
                 rank=1,
-                breakdown=score,
                 results=(
                     RegistryCard(
                         id=1,
@@ -97,6 +92,8 @@ async def test_home_page_is_rendered(monkeypatch) -> None:
     assert 'class="result-event"' not in response.text
     assert '<strong class="annual-rank">#1</strong>' in response.text
     assert 'aria-label="Место 1. Рейтинг 91,20 из 100.' in response.text
+    assert 'href="/pacemakers/1#rating"' in response.text
+    assert 'annual-component' not in response.text
     assert 'Выступлений:' not in response.text
     assert 'href="/about#rating-formulas"' in response.text
     assert '>Цель </span>' in response.text
@@ -552,10 +549,9 @@ async def test_large_registry_is_paginated_and_keeps_filters(monkeypatch):
     import re
 
     card = RegistryCard(1, 1, 'Большое соревнование', '10', '00:50', '00:49:59', 10, 10, 10)
-    score = RatingBreakdown(10, 5, 5, Decimal("10"), Decimal("300"), False, 0)
     pacemakers = tuple(
-        RegistryPacemaker(i, f'Пейсмейкер {i}', 'ПП', score.total,
-                          tuple(replace(card, id=i * 10 + n) for n in range(5)), rank=i + 10, breakdown=score)
+        RegistryPacemaker(i, f'Пейсмейкер {i}', 'ПП', 97.5,
+                          tuple(replace(card, id=i * 10 + n) for n in range(5)), rank=i + 10)
         for i in range(501)
     )
     registry = Registry(pacemakers, 1, 2505, selected_event_id=1)
