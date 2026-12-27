@@ -46,7 +46,7 @@
     {% endif %}
   </p>
   {% endif %}
-  {% if siblings or (event.is_public and can_edit_event) %}
+  {% if siblings or has_event_ranking or (event.is_public and can_edit_event) %}
   <nav class="competition-navigation" aria-label="Навигация по соревнованию">
     {% if siblings %}
     <div class="competition-distances">
@@ -55,6 +55,7 @@
     </div>
     {% endif %}
     {% if event.is_public and can_edit_event %}<a class="quiet-link" href="#event-settings">Настройки <span aria-hidden="true">↓</span></a>{% endif %}
+    {% if has_event_ranking %}<a class="quiet-link" href="/?event_id={{ event.id }}">Рейтинг соревнования <span aria-hidden="true">→</span></a>{% endif %}
   </nav>
   {% endif %}
   </div>

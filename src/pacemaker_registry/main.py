@@ -243,6 +243,9 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
                 (event.is_public or event.is_draft or review is not None) and _can_edit_event(request, event)
             ),
             "team_results": team_results,
+            "has_event_ranking": not event.is_outdated and any(
+                member.is_public and (member.time_confirmed or member.is_dnf) for member in team_results
+            ),
             "review": review,
             "siblings": siblings,
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,

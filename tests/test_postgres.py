@@ -111,6 +111,10 @@ def test_hidden_pacemaker_profile_stays_in_event_team(database, monkeypatch):
     assert db.load_registry().result_count == 1
     team = client.get(event_url)
     assert team.status_code == 200 and 'Иванов Иван' in team.text
+    assert f'href="/?event_id={event.id}">Рейтинг соревнования' in team.text
+    ranking = client.get(f'/?event_id={event.id}')
+    assert f'<option value="{event.id}" selected>' in ranking.text
+    assert 'Петров Пётр' in ranking.text and 'Иванов Иван' not in ranking.text
     assert f'href="{result_url}"' in team.text and '00:49:55' in team.text
     detail = client.get(result_url)
     assert detail.status_code == 200 and '<h1>Иванов Иван</h1>' in detail.text
@@ -517,6 +521,7 @@ def test_annual_ranking_and_outdated_events(database):
         assert redirect.status_code == 302 and redirect.headers['Location'] == destination
         detail = client.get(f'/events/{old.id}')
         assert 'id="team"' in detail.text and 'Solo Runner' in detail.text
+        assert f'href="/?event_id={old.id}"' not in detail.text
 
 
 def test_readiness_rejects_unmigrated_database_without_changing_it(database):
@@ -1705,6 +1710,7 @@ def test_hidden_events_and_results_keep_history_and_recalculate_rating(database,
     assert db.get_pacemaker_profile(result.pacemaker_id, include_rank=True).rank is None
     assert 'Восстановить' in client.get(result_url).text
     set_visibility(event_url, 'hide', hidden_event)
+    assert 'Рейтинг соревнования' not in client.get(event_url).text
     assert db.load_registry().result_count == 0
     assert db.list_events() == ()
 
