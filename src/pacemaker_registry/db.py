@@ -14,7 +14,9 @@ from pacemaker_registry.achievements import resolve_achievements
 from pacemaker_registry.imports import TARGET_TIME_TYPE_ROUND, TARGET_TIME_TYPE_SUB_MINUTE, ManualResult, RaceResult, ResultImportError
 
 
-from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, pacemaker_rating, parse_event_rating, parse_pace_rating
+from pacemaker_registry.rating import (
+    SUCCESS_THRESHOLD, EventRatingConfig, PaceRatingConfig, pacemaker_rating, parse_event_rating, parse_pace_rating,
+)
 from pacemaker_registry.names import matches_name, name_key, normalize_name, read_name_rules
 from pacemaker_registry.models import EventStatus, Registry, RegistryEvent, RegistryPacemaker, ResultDetails, ResultStatus, PacemakerProfile, TeamRoster
 from pacemaker_registry.performance_stats import performance_statistics, recent_performances
@@ -292,7 +294,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         year = row.pop('competition_year')
         pacemaker_id = row['id']
         results = []
-        rank = None
+        ranked_pacer = None
         if with_results:
             results = _read_results(
                 connection, ('p.id = %s',), (pacemaker_id,), order="rr.created_at DESC, rr.id DESC",
@@ -302,7 +304,7 @@ def get_pacemaker_profile(pacemaker_id: int, *,
         public_finishes = [result for result in ranked_results if not result.is_dnf]
         recent_results = [result for result in ranked_results if not result.event.is_outdated]
         if include_rank and recent_results and not row['registry_hidden']:
-            rank = next(pacer.rank for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
+            ranked_pacer = next(pacer for pacer in _load_ranked_pacemakers(connection) if pacer.id == pacemaker_id)
         recent = recent_performances(public_finishes) if include_statistics else []
         event_finishes = connection.execute(
             """SELECT event_id, target_time, chip_time FROM race_results
@@ -317,7 +319,9 @@ def get_pacemaker_profile(pacemaker_id: int, *,
     return PacemakerProfile(**dict(row, contacts=tuple(row['contacts']), achievements=achievements,
                                    preferred_distances=tuple(row['preferred_distances'])),
                             results=tuple(result.card() for result in results),
-                            rating=pacemaker_rating(recent_results), rank=rank,
+                            rating=ranked_pacer.rating if ranked_pacer else None,
+                            rank=ranked_pacer.rank if ranked_pacer else None,
+                            breakdown=ranked_pacer.breakdown if ranked_pacer else None,
                             statistics=performance_statistics(public_finishes, recent, event_finishes, year)
                                        if include_statistics and public_finishes else None)
 
@@ -416,13 +420,17 @@ def _load_ranked_pacemakers(connection, *, events=None, report_previews=False) -
     for result in _read_results(connection, (_recent_event('e'), RANKED_RESULT, 'NOT p.registry_hidden'),
                                 events=events, report_previews=report_previews):
         grouped[result.pacemaker_id].append(result)
+    # The denominator belongs to the whole annual leaderboard, before filters and pagination.
+    max_successful = max((sum(r.rating >= SUCCESS_THRESHOLD for r in results)
+                          for results in grouped.values()), default=0)
     pacemakers = []
     for pid, performances in grouped.items():
+        breakdown = pacemaker_rating(performances, max_successful=max_successful)
         first = performances[0]
         pacemakers.append(RegistryPacemaker(
             pid, f"{first.last_name} {first.first_name}", first.last_name[0] + first.first_name[0],
-            pacemaker_rating(performances), tuple(performances),
-            first.total_result_count, first.avatar_key,
+            breakdown.total, tuple(performances), first.total_result_count, first.avatar_key,
+            breakdown=breakdown,
         ))
     return tuple(replace(pacer, rank=rank) for rank, pacer in enumerate(_sort_pacemakers(pacemakers), 1))
 

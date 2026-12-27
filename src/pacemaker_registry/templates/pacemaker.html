@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from '_result_card.html' import result_card %}
 {% from '_achievement.html' import achievement_list %}
+{% from '_annual_rating.html' import annual_rating %}
 {% from '_icons.html' import icon %}
 {% block title %}{{ profile.full_name }} — Реестр пейсмейкеров{% endblock %}
 {% block head %}
@@ -28,6 +29,7 @@
         <span class="event-status event-status--hidden">Скрыт из рейтинга</span>
       {% elif profile.rank is not none %}
         <span class="pacemaker-rank">Место в общем рейтинге <strong>{{ profile.rank }}</strong></span>
+        {{ annual_rating(profile) }}
       {% endif %}
       {% if profile.city_id %}
         <a href="/?city_id={{ profile.city_id }}"><span aria-hidden="true">⌖</span> {{ profile.city }}</a>

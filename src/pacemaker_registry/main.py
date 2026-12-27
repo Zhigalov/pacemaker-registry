@@ -56,7 +56,7 @@ from pacemaker_registry.imports import InvalidResultUrl, ResultImportError, gues
 from pacemaker_registry.models import EventStatus, RegistryEvent, ResultStatus, TeamRoster
 from pacemaker_registry.registry import score_result
 from pacemaker_registry.sources import load_race_result, result_source_links as _result_source_links
-from pacemaker_registry.times import format_distance, format_target_time, normalize_target_time
+from pacemaker_registry.times import format_distance, format_elapsed_time, format_target_time, normalize_target_time
 from pacemaker_registry.avatars import avatar_url
 from pacemaker_registry.achievements import ACHIEVEMENTS
 
@@ -111,6 +111,7 @@ templates.env.filters["rating_color"] = rating_color_style
 templates.env.filters["avatar_url"] = avatar_url
 templates.env.filters["flag_time"] = format_target_time
 templates.env.filters["format_distance"] = format_distance
+templates.env.filters["format_elapsed_time"] = format_elapsed_time
 install_error_handlers(app, templates)
 
 from pacemaker_registry.admin import create_admin_router
@@ -289,21 +290,16 @@ def about_page(request: Request):
         return score_result(0, event, Decimal(distance), flag, chip_time, None, (), is_dnf=is_dnf)
 
     perfect = example("03:00:00")
-    nine = example("03:00:10")
-    eight = example("03:00:20")
-    miss = example("03:01:10")
     dnf = example(None, is_dnf=True)
+    miss = example("03:01:10")
     histories = {
-        "one": [perfect], "two": [perfect] * 2, "five_nine": [perfect] * 5 + [nine],
-        "six_eights": [eight] * 6, "five": [perfect] * 5, "ten_nine": [perfect] * 10 + [nine],
-        "precise": [example("02:59:58")], "less_precise": [example("02:59:47")],
-        "half": [example("01:30:00", distance="21.0975", flag="01:30")],
-        "slower_half": [example("01:45:00", distance="21.0975", flag="01:45")],
-        "ten": [perfect] * 10, "one_miss": [perfect] * 10 + [miss], "two_misses": [perfect] * 10 + [miss] * 2,
+        "one": [perfect], "ten": [perfect] * 10,
+        "half": [example("01:30:00", distance="21.1", flag="01:30")],
+        "slower_half": [example("02:00:00", distance="21.1", flag="02:00")],
+        "one_miss": [perfect] * 10 + [miss], "two_misses": [perfect] * 10 + [miss] * 2,
         "one_dnf": [perfect] * 10 + [dnf], "three_dnfs": [perfect] * 10 + [dnf] * 3,
-        "four": [perfect] * 2 + [miss] * 2, "twenty": [perfect] * 18 + [miss] * 2,
     }
-    examples = {key: pacemaker_rating(results) for key, results in histories.items()}
+    examples = {key: pacemaker_rating(results, max_successful=15).total for key, results in histories.items()}
     return templates.TemplateResponse(
         request=request, name="about.html", context={"examples": examples},
     )

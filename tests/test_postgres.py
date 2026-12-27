@@ -519,9 +519,21 @@ def test_annual_ranking_and_outdated_events(database):
     assert registry.result_count == 3
     _, alpha = registry.pacemakers
     assert alpha.results[0].rating == 10 and alpha.performance_count == 3
+    assert alpha.breakdown.successful == 1 and alpha.breakdown.max_successful == 2
+    assert alpha.breakdown.starts == 5 and alpha.breakdown.longest_km == 10
+    assert alpha.rating == 85 + 5 + 1 + 1.5
+    assert db.load_registry(search="Alpha", page_size=1).pacemakers == (alpha,)
     assert db.load_registry(min_events=3).pacemakers == (alpha,)
     profile = db.get_pacemaker_profile(alpha.id, include_rank=True)
     assert profile.rank == 2 and profile.rating == alpha.rating and len(profile.results) == 3
+    assert profile.breakdown == alpha.breakdown
+    with TestClient(app) as client:
+        for url in ('/?q=Alpha', '/?q=Alpha&fragment=true', f'/pacemakers/{alpha.id}'):
+            html = client.get(url).text
+            assert 'Рейтинг <strong>92,50</strong>' in html
+            assert '1 за год · макс. 2' in html
+            assert html.count('class="annual-component"') == 4
+            assert f'popovertarget="annual-{alpha.id}"' in html
 
     old, undated = sorted(db.list_events(status='outdated'), key=lambda event: event.source_event_id)
     assert [old.source_event_id, undated.source_event_id] == ['old', 'old-undated']
@@ -543,6 +555,21 @@ def test_annual_ranking_and_outdated_events(database):
         detail = client.get(f'/events/{old.id}')
         assert 'id="team"' in detail.text and 'Solo Runner' in detail.text
         assert f'href="/?event_id={old.id}"' not in detail.text
+
+
+def test_hidden_leader_stops_setting_annual_start_bonus(database):
+    migrate.migrate()
+    for name, key in [('Leader Runner', 'a'), ('Leader Runner', 'b'), ('Solo Runner', 'a')]:
+        assert save_published_result(sample(athlete_name=name, source_event_id=key, distance_km='10',
+                                            chip_time='00:50:00', checkpoints=()), '00:50')
+    leader, solo = db.load_registry().pacemakers
+    assert leader.breakdown.starts == 10 and solo.breakdown.starts == 5
+    with database() as connection:
+        connection.execute("UPDATE pacemakers SET registry_hidden = TRUE WHERE id = %s", (leader.id,))
+    remaining, = db.load_registry().pacemakers
+    assert remaining.id == solo.id and remaining.rank == 1
+    assert remaining.breakdown.max_successful == 1 and remaining.rating == solo.rating + 5
+    assert db.get_pacemaker_profile(leader.id, include_rank=True).breakdown is None
 
 
 def test_readiness_rejects_unmigrated_database_without_changing_it(database):
@@ -638,7 +665,7 @@ def test_flag_seconds_survive_database_save_and_edit(database):
     assert db.get_result_details(card.id).result.target_time_display == '01:12:30'
 
 
-def test_ideal_finish_override_changes_ranking_and_can_be_cleared(database, admin_session):
+def test_ideal_finish_override_preserves_points_and_can_be_cleared(database, admin_session):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app
 
@@ -655,7 +682,7 @@ def test_ideal_finish_override_changes_ranking_and_can_be_cleared(database, admi
     assert client.post(settings_path, data=fields | {'ideal_finish_time': '49:55'}).status_code == 303
     assert 'Идеальное время финиша</dt><dd>00:49:55' in client.get(details_path).text
     edited = db.load_registry().pacemakers[0]
-    assert edited.rating > original.rating
+    assert edited.rating == original.rating
     assert edited.results[0].rating == original_card.rating
     assert edited.results[0].ideal_finish_deviation == 0
     assert client.post(settings_path, data=fields | {'ideal_finish_time': ''}).status_code == 409
@@ -828,7 +855,7 @@ def test_distance_filter_combines_with_event_history_and_keeps_global_rating(dat
     assert save_published_result(sample(athlete_name='Third Pacer', source_event_id='marathon', distance_km='42.2', chip_time='03:59:00'), '04:00')
     all_results = db.load_registry()
     first = next(p for p in all_results.pacemakers if p.full_name == 'First Pacer')
-    assert first.rating < 10
+    assert 10 < first.rating < 85
     ten = db.load_registry(distance_km=Decimal('10.000'))
     assert ten.distances == ('10', '21.1', '42.2') and ten.selected_distance == '10'
     assert len(ten.pacemakers) == 2 and ten.result_count == 2

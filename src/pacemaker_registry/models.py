@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 from hashlib import sha256
 from typing import Any, TYPE_CHECKING
-from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, default_event_rating
+from pacemaker_registry.rating import EventRatingConfig, PaceRatingConfig, RatingBreakdown, default_event_rating
 from pacemaker_registry.times import elapsed_seconds, format_duration, format_target_time
 from pacemaker_registry.times import time_difference_seconds as _time_difference_seconds
 
@@ -153,6 +153,7 @@ class RegistryPacemaker:
     avatar_key: str | None = None
     rank: int | None = None
     achievements: tuple[str, ...] = ()
+    breakdown: RatingBreakdown | None = None
 
     @property
     def performance_count(self) -> int:
@@ -187,6 +188,7 @@ class PacemakerProfile:
     statistics: 'PerformanceStatistics | None' = None
     registry_hidden: bool = False
     city_id: int | None = None
+    breakdown: RatingBreakdown | None = None
 
     @property
     def public_path(self) -> str:

@@ -330,3 +330,63 @@ a.profile-contact:hover, a.profile-contact:focus-visible { color: var(--accent);
   .review-form--new { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .review-form-footer .button { margin-inline-start: 0; }
 }
+
+/* One annual score and breakdown for the registry and profile. */
+.annual-trigger, .annual-close {
+  border: 0;
+  border-radius: .5rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  cursor: pointer;
+  font: inherit;
+}
+.annual-trigger { padding: .35rem .5rem; font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pacemaker-profile .annual-trigger { margin-top: .3rem; }
+.annual-trigger:hover, .annual-close:hover { background: var(--accent-selected); }
+.annual-rating {
+  width: min(41rem, calc(100vw - 1.5rem));
+  max-height: 90dvh;
+  margin: auto;
+  padding: var(--panel-padding);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 .75rem 3rem var(--shadow);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.annual-rating::backdrop { background: #102a3040; }
+.annual-close { float: right; width: 2rem; height: 2rem; font-size: 1.25rem; }
+.annual-heading, .annual-penalty, .annual-rating footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.annual-heading { margin-right: 2.75rem; }
+.annual-heading h3 { margin: .15rem 0 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.annual-heading b { font-size: 1.6rem; color: var(--accent); }
+.annual-heading small, .annual-component span, .annual-rating footer { font-size: .8rem; color: var(--muted); }
+.annual-component {
+  display: grid;
+  grid-template-columns: 1fr 1fr .95fr 5.25rem;
+  gap: .5rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+.annual-component span:last-child { text-align: right; }
+.annual-component b { color: var(--ink); font-size: .95rem; }
+.annual-component progress { width: 100%; height: .45rem; appearance: none; background: var(--line); border: 0; border-radius: 1rem; overflow: hidden; }
+.annual-component progress::-webkit-progress-bar { background: var(--line); }
+.annual-component progress::-webkit-progress-value { background: #007f7c; }
+.annual-component progress::-moz-progress-bar { background: #007f7c; }
+.annual-penalty { color: var(--danger-ink); margin-top: 1rem; }
+.annual-rating footer { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; line-height: 1.45; }
+@media (max-width: 40rem) {
+  .annual-component { grid-template-columns: 1fr auto; gap: .2rem; }
+  .annual-component span:nth-child(2) { grid-row: 2; }
+  .annual-component progress { grid-row: 3; grid-column: 1 / -1; }
+  .annual-component span:last-child { grid-column: 2; grid-row: 1 / 3; }
+}

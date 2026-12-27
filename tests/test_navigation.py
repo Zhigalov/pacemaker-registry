@@ -53,14 +53,14 @@ def test_about_page_has_collapsed_sections_and_worked_examples():
                         'Имя и результаты пейсмейкера по-прежнему видны на странице соревнования'):
         assert instruction in response.text
     assert 'href="/about" aria-current="page"' in response.text
-    for heading in ('По каким правилам строится рейтинг', 'Детали расчёта', 'Опыт и качество',
-                    'Две десятки за финиш', 'Дистанция и заданный темп', 'Повторные промахи',
+    for heading in ('По каким правилам строится рейтинг', 'Детали расчёта', 'Количество стартов',
+                    'Дистанция и заданный темп', 'Повторные промахи',
                     'Как сход влияет на рейтинг'):
         assert heading in response.text
-    for score in ('9,416', '9,060', '7,176'):
+    for score in ('96,67', '92,42', '72,67'):
         assert f'<strong>{score}</strong>' in response.text
-    for finish in ('2:59:58', '2:59:47'):
-        assert finish in response.text
+    for explanation in ('6,67 балла', '6,25', 'максимум за год', '100 баллов'):
+        assert explanation in response.text
     for rule in ('достаточно попасть в финишные ворота', 'В большинстве соревнований учёт отсечек отключён',
                  'оценка за темп даёт 40% итогового балла за выступление'):
         assert rule in response.text

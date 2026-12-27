@@ -1,6 +1,7 @@
-"""Finish and segment-pace models, configured independently for each event."""
+"""Event scoring and annual pacemaker ranking."""
 
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from math import exp, fsum, isfinite
 from typing import TYPE_CHECKING
 
@@ -136,41 +137,79 @@ def calculate_rating_for_difference(difference: float, config: EventRatingConfig
     return edge_score * exp(-min(700, distance ** curve))
 
 
-BASE_RATING = 8
-BASE_PERFORMANCES = 3
+SUCCESS_THRESHOLD = 8
 SERIOUS_MISS_THRESHOLD = 6
-SERIOUS_MISS_WEIGHT = 0.25
-PRECISION_WEIGHT = 0.02
-PRECISION_REFERENCE_SECONDS = 15
-DIFFICULTY_WEIGHT = 0.04
-REFERENCE_DISTANCE_KM = 21.0975
-REFERENCE_PACE_SECONDS = 300
 
 
-def pacemaker_rating(results: list["ScoredResult"]) -> float | None:
-    """Rate each distance, smooth the history and account for repeated misses."""
+@dataclass(frozen=True, slots=True)
+class RatingBreakdown:
+    average: float
+    successful: int
+    max_successful: int
+    longest_km: Decimal | None
+    fastest_pace: Decimal | None
+    has_misses: bool
+    penalty_rate: float
+
+    @property
+    def quality(self) -> float:
+        return self.average * 8.5
+
+    @property
+    def starts(self) -> float:
+        return 10 * self.successful / self.max_successful if self.max_successful else 0
+
+    @property
+    def distance(self) -> float:
+        km = self.longest_km or 0
+        if km >= Decimal("42.195"):
+            return 3
+        if km >= 21:
+            return 2
+        if km >= 10:
+            return 1
+        return 0.5 if km >= 5 else 0
+
+    @property
+    def speed(self) -> float:
+        if self.fastest_pace is None:
+            return 0
+        if self.fastest_pace <= 270:
+            return 2
+        if self.fastest_pace <= 300:
+            return 1.5
+        return 1 if self.fastest_pace <= 360 else 0.5
+
+    @property
+    def subtotal(self) -> float:
+        return self.quality + self.starts + self.distance + self.speed
+
+    @property
+    def penalty(self) -> float:
+        return self.subtotal * self.penalty_rate
+
+    @property
+    def total(self) -> float:
+        return self.subtotal * (1 - self.penalty_rate)
+
+
+def pacemaker_rating(results: list["ScoredResult"], *, max_successful: int) -> RatingBreakdown | None:
+    """Use all ranked results for quality but only successful ones for bonuses."""
     if not results:
         return None
 
-    scores = []
-    severities = []
-    for result in results:
-        shortfall = max(0, SERIOUS_MISS_THRESHOLD - result.rating)
-        severities.append(shortfall / SERIOUS_MISS_THRESHOLD)
-        quality = result.rating + (1 - SERIOUS_MISS_WEIGHT) * shortfall
-
-        error = abs(result.ideal_finish_deviation or 0)
-        precision_loss = error / (error + PRECISION_REFERENCE_SECONDS)
-        distance = float(result.distance)
-        pace = result.target_seconds / distance
-        difficulty = (distance / (distance + REFERENCE_DISTANCE_KM)
-                      + REFERENCE_PACE_SECONDS / (pace + REFERENCE_PACE_SECONDS)) / 2
-        scores.append(quality * (1 - PRECISION_WEIGHT * precision_loss
-                                 - DIFFICULTY_WEIGHT * (1 - difficulty)))
-
-    count = len(results)
-    smoothed = (fsum(scores) + BASE_PERFORMANCES * BASE_RATING) / (count + BASE_PERFORMANCES)
-    total_severity = fsum(severities)
-    repeated_severity = total_severity - max(severities)
-    penalty = (total_severity / count) * (repeated_severity / (1 + repeated_severity))
-    return smoothed * (1 - penalty)
+    successful = [r for r in results if r.rating >= SUCCESS_THRESHOLD]
+    shortfalls = [max(0, SERIOUS_MISS_THRESHOLD - r.rating) for r in results]
+    average = fsum(r.rating + 0.75 * gap for r, gap in zip(results, shortfalls)) / len(results)
+    severities = [gap / SERIOUS_MISS_THRESHOLD for gap in shortfalls]
+    severity = fsum(severities)
+    repeated = severity - max(severities)
+    return RatingBreakdown(
+        average=average,
+        successful=len(successful),
+        max_successful=max_successful,
+        longest_km=max((r.distance for r in successful), default=None),
+        fastest_pace=min((r.target_seconds / r.distance for r in successful), default=None),
+        has_misses=severity > 0,
+        penalty_rate=(severity / len(results)) * (repeated / (1 + repeated)),
+    )
