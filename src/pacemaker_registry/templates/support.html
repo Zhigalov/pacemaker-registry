@@ -19,15 +19,7 @@
   <form class="event-editor support-form" method="post" action="/support" enctype="multipart/form-data" data-support-form data-max-files="{{ max_files }}" data-max-upload="{{ max_upload }}">
     {% with message_label='Текст обращения', message_rows=6, message_required=true %}{% include '_message_text.html' %}{% endwith %}
     <div class="support-contact">
-      <label for="support-channel">Куда ответить
-        <span class="registry-filter-select"><select id="support-channel" name="contact_kind">
-          <option value="telegram"{% if contact_kind == 'telegram' %} selected{% endif %}>Telegram</option>
-          <option value="email"{% if contact_kind == 'email' %} selected{% endif %}>Почта</option>
-        </select></span>
-      </label>
-      <label for="support-contact-value"><span data-contact-label>Контакт для ответа</span>
-        <input id="support-contact-value" name="contact" type="text" value="{{ contact }}" maxlength="254" required autocapitalize="none" spellcheck="false" placeholder="@username или name@example.com">
-      </label>
+      {% include '_contact_fields.html' %}
     </div>
     <div class="support-form-footer">
       {% include '_image_upload.html' %}

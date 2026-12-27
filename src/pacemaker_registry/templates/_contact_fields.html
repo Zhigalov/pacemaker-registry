@@ -1,0 +1,9 @@
+<label for="support-channel">{{ channel_label | default('Куда ответить') }}
+  <span class="registry-filter-select"><select id="support-channel" name="contact_kind">
+    <option value="telegram"{% if contact_kind == 'telegram' %} selected{% endif %}>Telegram</option>
+    <option value="email"{% if contact_kind == 'email' %} selected{% endif %}>Почта</option>
+  </select></span>
+</label>
+<label for="support-contact-value"><span data-contact-label>Контакт для ответа</span>
+  <input id="support-contact-value" name="contact" type="text" value="{{ contact }}" maxlength="254" required autocapitalize="none" spellcheck="false" placeholder="@username или name@example.com">
+</label>

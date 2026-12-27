@@ -6,6 +6,16 @@
     <a class="quiet-link" href="/admin/support?status={{ 'closed' if entry.decided_at or entry.withdrawn_at else 'open' }}">← Входящие</a>
     <h1>{{ event.name }}</h1>
     <p>Заявка №{{ entry.id }} · {{ entry.submitted_by_login }} · {{ entry.created_at.strftime('%d.%m.%Y') }}{% if not entry.decided_at and not entry.withdrawn_at %} · На модерации{% endif %}</p>
+    {% if entry.sender_name %}
+    <p class="support-reply">
+      <strong>{{ entry.sender_name }}</strong>
+      {% if entry.contact_kind == 'telegram' %}
+      <a href="{{ entry.contact }}" target="_blank" rel="noopener noreferrer">Написать в Telegram ↗</a>
+      {% else %}
+      <a href="mailto:{{ entry.contact | urlencode | replace('%40', '@') }}">Написать на почту</a>
+      {% endif %}
+    </p>
+    {% endif %}
     {% if entry.withdrawn_at or entry.decided_at %}
     <a class="quiet-link" href="/events/{{ event.id }}">Открыть соревнование →</a>
     {% endif %}

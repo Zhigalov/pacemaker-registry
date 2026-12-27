@@ -31,7 +31,7 @@ RequestId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 _decode_slot = Semaphore(1)
 
 
-def _contact(kind, value):
+def normalize_contact(kind, value):
     value = value.strip()
     if not 1 <= len(value) <= 254 or not value.isprintable():
         raise ValueError('Укажите контакт для ответа.')
@@ -208,7 +208,7 @@ def create_support_router(templates):
                 if not body:
                     raise ValueError('Опишите вопрос или проблему.')
                 validate_message_text(body)
-                normalized = _contact(kind, contact)
+                normalized = normalize_contact(kind, contact)
                 images = await read_uploaded_images(form)
             request_id = await run_in_threadpool(_save_request, body, kind, normalized, images)
         except StarletteHTTPException as failure:

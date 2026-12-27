@@ -5,6 +5,7 @@
 {% set editing_team = event.is_draft or review %}
 {% set edit_query = '?edit_review=' ~ review.id if review else '' %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
+{% block analytics %}{% if not draft_settings %}{{ super() }}{% endif %}{% endblock %}
 {% block head %}
 <script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
 {% if draft_settings and not signed_in_account.is_admin %}
@@ -222,12 +223,22 @@
     <p class="event-note">Проверка занимает до 24 часов. Соревнование появится в реестре после одобрения заявки.</p>
     <p class="error-message" data-support-error role="alert" hidden></p>
   </section>
+  <section class="event-editor support-form moderation-sender" aria-labelledby="sender-title">
+    <h2 id="sender-title">Как с вами связаться?</h2>
+    <p class="event-note">Если у модератора возникнут вопросы по результатам, он свяжется с вами. Имя и контакт из заявки не появятся на публичных страницах.</p>
+    <div class="support-contact">
+      <label for="sender-name">Ваше имя и фамилия
+        <input id="sender-name" name="sender_name" type="text" autocomplete="name" maxlength="241" required value="{{ sender_name }}">
+      </label>
+      {% with channel_label='Куда написать' %}{% include '_contact_fields.html' %}{% endwith %}
+    </div>
+  </section>
   {% endif %}
   <div class="draft-actions">
     {% if review %}
     <button class="button button--primary" name="action" value="save">Сохранить изменения</button>
     {% else %}
-    <button class="button draft-save" name="action" value="save">Сохранить черновик</button>
+    <button class="button draft-save" name="action" value="save"{% if not signed_in_account.is_admin %} formnovalidate{% endif %}>Сохранить черновик</button>
     {% if signed_in_account.is_admin %}
     <button class="button button--primary" type="submit" name="action" value="publish">Опубликовать</button>
     {% else %}

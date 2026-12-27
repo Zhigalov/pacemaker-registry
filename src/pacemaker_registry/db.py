@@ -264,7 +264,9 @@ def check_database() -> None:
             LIMIT 0""")
         connection.execute("SELECT score, comment, legacy_event_id FROM pacemaker_reviews LIMIT 0")
         connection.execute("SELECT r.resolution, i.position FROM support_requests r JOIN support_images i ON i.request_id = r.id LIMIT 0")
-        connection.execute("SELECT m.approved, m.body, m.finish_guidance, m.withdrawn_at, i.position FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0")
+        connection.execute("""SELECT m.approved, m.body, m.finish_guidance, m.withdrawn_at, i.position,
+                                     m.sender_name, m.contact_kind, m.contact
+                              FROM event_moderation m JOIN event_moderation_images i ON i.request_id = m.id LIMIT 0""")
         connection.execute("SELECT variant, surname, canonical FROM pacemaker_name_rules LIMIT 0")
         connection.execute("SELECT admin_account_id, changed_at FROM visibility_changes LIMIT 0")
         connection.execute("SELECT e.organizer_id, o.name FROM events e JOIN organizers o ON o.id = e.organizer_id LIMIT 0")
@@ -1005,7 +1007,10 @@ def validate_locked_team(connection, event_id, confirmed_team):
 
 def save_event_draft(event_id, account, target_time_type, *, action, config, pace_config, splits_enabled,
                      confirmed_team=None,
-                     held_on, city, organizer, body='', finish_guidance='', images=(), review: ReviewEdit | None = None):
+                     held_on, city, organizer, body='', finish_guidance='', images=(), review: ReviewEdit | None = None,
+                     sender_name=None, contact_kind=None, contact=None):
+    if action == 'submit' and not (sender_name and contact_kind and contact):
+        raise ValueError('Укажите имя, фамилию и контакт для связи.')
     organizer = _event_organizer_name(organizer)
     status = {'save': EventStatus.DRAFT, 'publish': EventStatus.AVAILABLE,
               'submit': EventStatus.PENDING_REVIEW}[action]
@@ -1039,9 +1044,10 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         if action != 'submit':
             return True, None
         request_id, = connection.execute(
-            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login, body, finish_guidance)
-               VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-            (event_id, account.id, updated[0], body, finish_guidance),
+            """INSERT INTO event_moderation (event_id, submitted_by, submitted_by_login, body, finish_guidance,
+                                             sender_name, contact_kind, contact)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (event_id, account.id, updated[0], body, finish_guidance, sender_name, contact_kind, contact),
         ).fetchone()
         with connection.cursor() as cursor:
             cursor.executemany(
@@ -1093,7 +1099,8 @@ def delete_draft_result(event_id, result_id, account_id, *, review: ReviewEdit |
 def get_latest_moderation(event_id):
     with connect_database() as connection:
         rows = _read_rows(connection,
-            """SELECT id, approved, reason, decided_at, withdrawn_at, body, finish_guidance FROM event_moderation
+            """SELECT id, approved, reason, decided_at, withdrawn_at, body, finish_guidance,
+                      submitted_by, sender_name, contact_kind, contact FROM event_moderation
                WHERE event_id = %s ORDER BY id DESC LIMIT 1""",
             (event_id,),
         )

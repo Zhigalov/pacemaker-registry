@@ -203,7 +203,7 @@ def _require_event_editor(account, event):
 def _event_response(request, event, *, review=None, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
-                    manual_match=None, organizer_input=None, confirmed_team=None):
+                    manual_match=None, organizer_input=None, confirmed_team=None, sender=None):
     try:
         is_admin = _is_admin(request)
         can_change_organizer = is_admin and event.is_public
@@ -244,6 +244,12 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
             body = moderation["body"]
         if finish_guidance is None:
             finish_guidance = moderation["finish_guidance"]
+    if draft_settings and not is_admin and sender is None:
+        account = auth.require_account(request)
+        if moderation and moderation["submitted_by"] == account.id and moderation["sender_name"]:
+            sender = {key: moderation[key] for key in ("sender_name", "contact_kind", "contact")}
+        else:
+            sender = {"sender_name": " ".join(filter(None, (account.first_name, account.last_name)))}
     return templates.TemplateResponse(
         request=request, name="event.html",
         context={
@@ -260,6 +266,7 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
             "rejection_reason": moderation["reason"] if event.is_draft and moderation else None,
             "moderation_id": moderation["id"] if pending and event.status == EventStatus.PENDING_REVIEW else None,
             "body": body or "", "finish_guidance": finish_guidance or "",
+            **(sender or {}),
             "max_files": support.MAX_FILES, "max_upload": support.MAX_UPLOAD, "max_text": support.MAX_TEXT,
             "values": values if values is not None else asdict(event.formula),
             "defaults": asdict(default_event_rating(event.target_time_type)),
@@ -444,12 +451,13 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
     values = pace_values = enabled = target_time_type = error = None
     metadata = {}
     body = finish_guidance = ""
+    sender = {}
     confirmed_team = None
     images = ()
     try:
         if int(request.headers.get("content-length", "0")) > support.MAX_FORM_BYTES:
             raise ValueError("Скриншоты слишком большие. Уменьшите их и попробуйте ещё раз.")
-        async with request.form(max_files=support.MAX_FILES, max_fields=28,
+        async with request.form(max_files=support.MAX_FILES, max_fields=31,
                                 max_part_size=support.MAX_FORM_FIELD_BYTES) as fields:
             action = fields.get("action")
             confirmed_team = fields.get("team")
@@ -465,6 +473,7 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
             if action == "submit":
                 body = str(fields.get("body", "")).strip()
                 finish_guidance = str(fields.get("finish_guidance", "")).strip()
+                sender = {key: str(fields.get(key, "")).strip() for key in ("sender_name", "contact_kind", "contact")}
             values = {key: str(fields.get(key, "")) for key in asdict(event.formula)}
             enabled = fields.get("splits_enabled") == "true"
             pace_values = {key: str(fields.get(key, "")) for key in asdict(event.pace_formula)} if enabled else None
@@ -479,6 +488,14 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
                 support.validate_message_text(finish_guidance)
                 if not finish_guidance:
                     raise ValueError("Опишите установку капитана по финишному времени.")
+                parts = sender["sender_name"].split()
+                name = " ".join(parts)
+                if len(name) > 241 or not name.isprintable() or len(parts) < 2 or not all(
+                    any(c.isalpha() for c in part) for part in parts
+                ):
+                    raise ValueError("Укажите ваше имя и фамилию.")
+                sender["sender_name"] = name
+                sender["contact"] = support.normalize_contact(sender["contact_kind"], sender["contact"])
                 images = await support.read_uploaded_images(fields)
                 if not (body or images):
                     raise ValueError("Добавьте список пейсмейкеров, ссылку или хотя бы один скриншот.")
@@ -501,6 +518,7 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
             action=action, config=config, pace_config=pace_config, splits_enabled=enabled,
             held_on=held_on, city=city, organizer=metadata.get("organizer", event.organizer_name),
             body=body, finish_guidance=finish_guidance, images=images, review=review, confirmed_team=confirmed_team,
+            **sender,
         )
     except StarletteHTTPException as exception:
         if exception.status_code != 400:
@@ -514,7 +532,8 @@ async def update_draft(request: Request, event_id: int, review: ReviewEditor):
         return await run_in_threadpool(_event_response, request, event, values=values, pace_values=pace_values,
                                        splits_enabled=enabled, target_time_type=target_time_type, error=error,
                                        draft_settings=True, draft_metadata=metadata, review=review, status_code=status_code, body=body[:support.MAX_TEXT],
-                                       finish_guidance=finish_guidance[:support.MAX_TEXT], confirmed_team=confirmed_team)
+                                       finish_guidance=finish_guidance[:support.MAX_TEXT], confirmed_team=confirmed_team,
+                                       sender=sender or None)
     if not updated:
         raise HTTPException(409, "Соревнование уже изменено. Обновите страницу.")
     if review:

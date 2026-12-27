@@ -80,7 +80,13 @@
   .support-entries a > .event-status { grid-row: 1; grid-column: 2; }
   .support-entries a > .support-date { grid-column: 1 / -1; }
 }
-.moderation-proof > .event-note { margin: 0; }
+.support-form > .event-note { margin: 0; }
+@media (width >= 46rem) {
+  .moderation-sender .support-contact { grid-template-columns: 1fr 10rem 1fr; }
+}
+@media (width < 46rem) {
+  .moderation-sender .support-contact label:first-child { grid-column: 1 / -1; }
+}
 .moderation-decision {
   display: flex;
   flex-wrap: wrap;
