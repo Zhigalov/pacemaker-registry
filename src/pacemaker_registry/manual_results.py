@@ -91,12 +91,12 @@ def _parse_result(values, rows, pacemakers, events, *, dnf=False):
         event_name, event_source, held_on, city = event.name, event.source_event_id, event.held_on, event.city
     else:
         event_name = _text(values['event_name'], 'Название соревнования', 200)
-        city = _text(values['city'], 'Город', 120, required=False) or None
+        city = _text(values['city'], 'Город', 120)
         try:
             held_on = date.fromisoformat(values['held_on'])
         except ValueError:
             raise ValueError('Укажите дату соревнования.') from None
-        event_source = 'manual:' + json.dumps([name_key(event_name), held_on.isoformat(), name_key(city or '')],
+        event_source = 'manual:' + json.dumps([name_key(event_name), held_on.isoformat(), name_key(city)],
                                              ensure_ascii=False, separators=(',', ':'))
     pacemaker_id = _positive_id(values['pacemaker_id'])
     full_name = _text(values['athlete_name'], 'Фамилия и имя', 160, required=not pacemaker_id)

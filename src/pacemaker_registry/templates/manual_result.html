@@ -38,7 +38,7 @@
         <input name="held_on" type="date" value="{{ values.get('held_on', '') }}">
       </label>
       <label data-new-event>Город
-        {{ city_suggest(values.get('city', ''), cities, 'manual-cities') }}
+        {{ city_suggest(values.get('city', ''), cities, 'manual-cities', required=true) }}
       </label>
       {% endif %}
       <label>Дистанция, км

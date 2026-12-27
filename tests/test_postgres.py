@@ -268,6 +268,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0031_did_not_finish.sql',
         '0032_performance_reports.sql',
         '0033_moderation_sender.sql',
+        '0034_pacemaker_cities.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -444,7 +445,7 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
     assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql', '0027_manual_results.sql',
                                  '0028_event_organizers.sql', '0029_backfill_event_organizers.sql',
                                  '0030_pacemaker_registry_visibility.sql', '0031_did_not_finish.sql',
-                                 '0032_performance_reports.sql', '0033_moderation_sender.sql']
+                                 '0032_performance_reports.sql', '0033_moderation_sender.sql', '0034_pacemaker_cities.sql']
     assert migrate.migrate() == []
     long = db.get_event(public)
     short = db.get_event_for_import(sample(source_event_id=long.source_event_id))
@@ -743,6 +744,68 @@ def test_failed_insert_rolls_back_athlete_and_event(database):
     with database() as connection:
         for table in ['pacemakers', 'events', 'race_results']:
             assert connection.execute(sql.SQL('SELECT count(*) FROM {}').format(sql.Identifier(table))).fetchone() == (0,)
+
+
+def test_city_backfill_counts_starts_once_and_preserves_profiles(database, tmp_path, monkeypatch):
+    migrations = migrate.MIGRATIONS_DIR
+    for path in migrations.glob('*.sql'):
+        if path.name < '0034':
+            (tmp_path / path.name).write_text(path.read_text())
+    monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', tmp_path)
+    migrate.migrate()
+    with database() as conn:
+        winner, tied, known, empty, new_city = [r[0] for r in conn.execute(
+            """INSERT INTO pacemakers (last_name, first_name)
+               SELECT 'Пейсер', n::text FROM generate_series(1,5) n RETURNING id"""
+        )]
+        conn.execute("UPDATE pacemakers SET city_id=(SELECT id FROM cities WHERE name='Москва') WHERE id=%s", (known,))
+
+        def start(source, city, members, distance=10, status='available'):
+            event, = conn.execute(
+                """INSERT INTO events (source_event_id, name, city, distance_km, status)
+                   VALUES (%s, 'Забег', %s, %s, %s) RETURNING id""", (source, city, distance, status)
+            ).fetchone()
+            for pid in members:
+                conn.execute(
+                    """INSERT INTO race_results (pacemaker_id, event_id, source_participant_id, source_url,
+                           distance_km, chip_time, pace, target_time, checkpoints)
+                       VALUES (%s, %s, %s, 'https://example.org', %s, '00:50:00', '05:00', '00:50', '[]')""",
+                    (pid, event, uuid4(), distance),
+                )
+        start('a', 'Казань', [winner, winner, tied, known])
+        start('a', 'Казань', [winner, tied], distance=5)
+        start('b', 'ОРЕЛ', [winner, tied])
+        start('c', ' Орёл ', [winner])
+        start('d', None, [empty, tied])
+        start('e', 'Москва', [empty], status='draft')
+        start('f', 'Новый   город', [new_city])
+
+    monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
+    assert migrate.migrate() == ['0034_pacemaker_cities.sql']
+    assert migrate.migrate() == []
+    assert [db.get_pacemaker_profile(pid, with_results=False).city for pid in
+            (winner, tied, known, empty, new_city)] == ['Орёл', None, 'Москва', None, 'Новый город']
+
+
+def test_city_defaults_follow_first_draft_only_until_profile_edit(database):
+    migrate.migrate()
+    with database() as conn:
+        uid, = conn.execute("INSERT INTO accounts (yandex_user_id) VALUES ('owner') RETURNING id").fetchone()
+    owner = auth.SignedInAccount(uid, 'owner', None)
+    event = db.save_race_result(sample(), '00:50', owner).event
+    result, = db.get_event_results(event)
+    pid = result.pacemaker_id
+    settings = dict(action='save', config=None, pace_config=None, splits_enabled=False, held_on=None, organizer='Клуб')
+    assert db.get_pacemaker_profile(pid).city is None
+    assert db.save_event_draft(event.id, owner, 'round', city='орел', **settings)[0]
+    profile = db.get_pacemaker_profile(pid)
+    assert profile.city == 'Орёл'
+    assert db.save_pacemaker_profile(pid, profile.version, '', [], [], None, city='Пермь')
+    assert db.save_event_draft(event.id, owner, 'round', city='Москва', **settings)[0]
+    assert db.get_pacemaker_profile(pid).city == 'Пермь'
+    assert db.save_pacemaker_profile(pid, db.get_pacemaker_profile(pid).version, '', [], [], None, city='')
+    db.save_race_result(sample(source_event_id='another', city='Тюмень'), '00:50')
+    assert db.get_pacemaker_profile(pid).city is None
 
 
 def test_migration_failure_rolls_back_everything(database, tmp_path, monkeypatch):
@@ -1231,6 +1294,7 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=added#team")
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate#team")
     draft_only, = [r for r in db.get_event_results(event) if r.id != opened.id]
+    assert db.get_pacemaker_profile(draft_only.pacemaker_id).city == 'Екатеринбург'
     assert db.get_pacemaker_profile(draft_only.pacemaker_id, include_rank=True).rank is None
     profile_page = client.get(f"/pacemakers/{draft_only.pacemaker_id}")
     assert profile_page.status_code == 200 and 'result-summary--draft' in profile_page.text
@@ -1247,6 +1311,8 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert "Добавить в черновик" not in settings and "Как получается итоговая оценка" not in settings
     missing_organizer = client.post(path + "/draft", data=dict(data, action="save", organizer="   "))
     assert missing_organizer.status_code == 422 and "Укажите организатора соревнования." in missing_organizer.text
+    missing_city = client.post(path + "/draft", data=dict(data, action="save", city="   "))
+    assert missing_city.status_code == 422 and "Укажите город соревнования" in missing_city.text
     invalid_date = client.post(path + "/draft", data=dict(data, action="save", held_on="2026-02-30", city="Казань"))
     assert invalid_date.status_code == 422 and "Укажите корректную дату проведения." in invalid_date.text
     assert 'name="city" list="event-cities" value="Казань"' in invalid_date.text
@@ -1254,6 +1320,8 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     corrected = client.post(path + "/draft", data=dict(data, action="save", held_on=str(corrected_day),
                                                        city="  Нижний   Новгород  "))
     assert corrected.status_code == 303
+    assert db.get_pacemaker_profile(draft_only.pacemaker_id).city == 'Нижний Новгород'
+    assert db.get_pacemaker_profile(opened.pacemaker_id).city is None
     assert client.post(path + "/draft", data=data).status_code == 403
     assert client.post(path + "/draft", data=dict(data, action="save", left_good=-200)).status_code == 422
     assert db.get_event(event.id).is_draft
@@ -1430,7 +1498,7 @@ def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(databa
     monkeypatch.setattr(auth, 'request_account', lambda _: actor)
     client = TestClient(main.app, follow_redirects=False)
     form = '/add/manual?dnf=true'
-    data = {'intent': 'preview', 'event_name': 'Учебная десятка', 'held_on': str(date.today()),
+    data = {'intent': 'preview', 'event_name': 'Учебная десятка', 'held_on': str(date.today()), 'city': 'Казань',
             'distance_km': '10', 'athlete_name': 'Иванов Иван', 'target_time': '50:00',
             'time_source': 'Капитан подтвердил сход на 7 км'}
     assert 'Добавить сход' in client.get('/add').text
@@ -1448,6 +1516,7 @@ def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(databa
     dnf, = db.get_event_results(event)
     assert event.is_draft and event.captain_account_id == captain.id
     assert dnf.is_dnf and dnf.chip_time is None and dnf.rating == 0
+    assert db.get_pacemaker_profile(dnf.pacemaker_id).city == 'Казань'
     repeat = client.post(form, data=dict(data, intent='save', event_id=event_id))
     assert repeat.headers['location'] == event_url + '?notice=duplicate#team'
     assert db.load_registry().result_count == 0
@@ -1457,7 +1526,7 @@ def test_captain_can_add_and_corroborate_dnf_without_manual_finish_access(databa
     assert client.post(form, data=dict(data, intent='save', event_id=event_id)).status_code == 422
     actor = admin
     assert db.save_event_draft(event_id, admin, 'round', action='publish', config=None, pace_config=None,
-                              splits_enabled=False, held_on=event.held_on, city=None, organizer='Клуб',
+                              splits_enabled=False, held_on=event.held_on, city=event.city, organizer='Клуб',
                               confirmed_team=complete_team(event, admin))[0]
     actor = None
     result_url = f'/results/{dnf.id}'
@@ -1528,6 +1597,7 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
     actor = admin
     assert 'href="/add/manual"' in client.get('/add').text
     assert 'name="city" list="manual-cities"' in client.get('/add/manual').text
+    assert client.post('/add/manual', data=dict(form, city='')).status_code == 422
     assert client.post('/add/manual', data=dict(form, split_distance=['6', '3'])).status_code == 422
     preview = client.post('/add/manual', data=form)
     assert preview.status_code == 200 and '05:00 /км' in preview.text
@@ -1556,9 +1626,10 @@ def test_admin_manual_entry_and_protocol_completion(database, monkeypatch, admin
                                 time_confirmed='', split_distance=[], split_time=[])
     assert client.post('/add/manual', data=without_confirmation).status_code == 303
     assert db.save_event_draft(event_id, admin, 'round', action='publish', config=None, pace_config=None,
-                              splits_enabled=True, held_on=held_on, city=None, organizer="Беговой клуб",
+                              splits_enabled=True, held_on=held_on, city='Учебногорск', organizer="Беговой клуб",
                               confirmed_team=complete_team(db.get_event(event_id), admin))[0]
     other, = [result for result in db.get_event_results(db.get_event(event_id)) if not result.time_confirmed]
+    assert db.get_pacemaker_profile(other.pacemaker_id).city == 'Учебногорск'
     assert db.load_registry(event_id=event_id).result_count == 2
     assert db.get_pacemaker_profile(other.pacemaker_id, include_rank=True).rank is None
     assert 'Добавлено вручную' in client.get(f'/pacemakers/{pacer.pacemaker_id}').text
@@ -1691,7 +1762,7 @@ def test_delete_individual_result_from_draft(database, monkeypatch, admin_sessio
     assert client.post(f'{draft_path}/draft/results/{published.id}/delete', data={'confirm': 'yes'}).status_code == 409
     submitted, request_id = db.save_event_draft(
         draft.id, captain, 'round', action='submit', **SENDER, confirmed_team=complete_team(draft, captain), config=None, pace_config=None, splits_enabled=False,
-        held_on=None, city=None, organizer='Беговой клуб', body='Команда',
+        held_on=None, city='Пермь', organizer='Беговой клуб', body='Команда',
     )
     assert submitted
     assert f'action="{path}"' not in client.get(draft_path).text
@@ -1742,7 +1813,7 @@ def test_hidden_events_and_results_keep_history_and_recalculate_rating(database,
     draft = db.save_race_result(sample(source_event_id='draft', event_name='Новый старт'), '00:50', captain).event
     pending = db.save_race_result(sample(source_event_id='pending', event_name='Следующий старт'), '00:50', captain).event
     assert db.save_event_draft(pending.id, captain, 'round', action='submit', **SENDER, confirmed_team=complete_team(pending, captain), config=None, pace_config=None,
-                              splits_enabled=False, held_on=None, city=None, organizer='Беговой клуб', body='Команда')[0]
+                              splits_enabled=False, held_on=None, city='Пермь', organizer='Беговой клуб', body='Команда')[0]
     with database() as connection:
         connection.execute('UPDATE events SET captain_account_id = %s WHERE id = %s', (captain_id, event.id))
 
@@ -1837,7 +1908,7 @@ def test_draft_splits_default_and_explicit_choice(database, admin_session, monke
     assert checked() == default_enabled
     manual = not default_enabled
     data = {"action": "save", "team": team, "target_time_type": "round", "splits_enabled": str(manual).lower(),
-            "organizer": "Беговой клуб",
+            "organizer": "Беговой клуб", "city": "Пермь",
             **asdict(EventRatingConfig()), **asdict(PaceRatingConfig())}
     assert client.post(path, data=data).status_code == 303
     assert checked() == manual
@@ -1929,7 +2000,7 @@ def test_achievements_follow_published_history_and_admin_overrides(database):
     assert not db.get_pacemaker_profile(pacer.id).achievements
     submitted, request_id = db.save_event_draft(draft.id, captain, 'round',
         action='submit', **SENDER, confirmed_team=complete_team(draft, captain), config=None, pace_config=None, splits_enabled=False,
-        held_on=None, city=None, organizer='Беговой клуб', body='Список команды')
+        held_on=None, city='Пермь', organizer='Беговой клуб', body='Список команды')
     assert submitted
     assert not db.load_registry().pacemakers[0].achievements
     assert _decide(request_id, admin_id, True, None, team_version(draft))
@@ -2331,7 +2402,7 @@ def test_draft_requires_distinct_and_current_team(database, monkeypatch, admin):
     url = f'/events/{event.id}'
     settings = url + '/draft'
     payload = dict(asdict(EventRatingConfig()), action='publish' if admin else 'submit',
-                   target_time_type='round', organizer='Клуб', body='Команда', finish_guidance='Ровно')
+                   target_time_type='round', organizer='Клуб', city='Пермь', body='Команда', finish_guidance='Ровно')
     if not admin:
         payload.update(SENDER)
 
@@ -2713,7 +2784,7 @@ def test_captain_can_withdraw_moderation_and_edit_draft(database, admin_session,
     settings_url = url + '/draft?team=' + team
     inbox_url = '/admin/support'
     payload = {'target_time_type': 'round', 'action': 'submit', **SENDER, 'team': team, 'body': 'Ссылка на весь состав',
-               'organizer': 'Беговой клуб',
+               'organizer': 'Беговой клуб', 'city': 'Пермь',
                'finish_guidance': 'Финишировать за 30 секунд до времени на флаге.',
                **asdict(EventRatingConfig())}
     client = TestClient(main.app, follow_redirects=False)

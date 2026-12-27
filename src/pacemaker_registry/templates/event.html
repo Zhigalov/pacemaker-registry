@@ -154,7 +154,7 @@
         <input type="date" name="held_on" value="{{ metadata.get('held_on', event.held_on.isoformat() if event.held_on else '') }}">
       </label>
       <label>Город
-        {{ city_suggest(metadata.get('city', event.city or ''), city_choices, 'event-cities') }}
+        {{ city_suggest(metadata.get('city', event.city or ''), city_choices, 'event-cities', required=true) }}
       </label>
       <label for="event-organizer">Организатор
         {{ organizer_suggest(metadata.get('organizer', organizer_input), organizer_choices) }}

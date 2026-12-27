@@ -251,7 +251,7 @@ def check_database() -> None:
             rr.is_manual, rr.time_confirmed, rr.time_source, rr.is_dnf, rr.performance_report,
             e.rating_config, e.pace_rating_config, e.splits_enabled, e.reports_enabled, p.last_name,
             p.motto, p.avatar_key, p.contacts, p.achievements, p.profile_version, p.profile_updated_at,
-            p.login, p.city_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
+            p.login, p.city_id, p.city_source_event_id, p.club_id, p.personal_records, p.donation_url, p.preferred_distances,
             p.account_id, p.normalized_last_name, p.normalized_first_name, p.merged_into_id, p.registry_hidden,
             e.captain_account_id, e.status, e.hidden_reason, e.held_on, e.city, e.distance_km
             FROM race_results AS rr
@@ -384,11 +384,16 @@ def _profile_choice(connection, table: str, name: str) -> int | None:
         RETURNING id""", (name, key)).fetchone()[0]
 
 
-def _save_event_city(connection, city):
-    if not city:
-        return None
+def _event_city(connection, city):
+    city = ' '.join((city or '').split())
+    if not city or len(city) > 120 or not city.isprintable():
+        raise ValueError("Укажите город соревнования. Название может содержать до 120 символов.")
+    # Avoid locking a popular city on every result import.
+    row = connection.execute('SELECT id, name FROM cities WHERE normalized_name = %s', (name_key(city),)).fetchone()
+    if row:
+        return row
     city_id = _profile_choice(connection, 'cities', city)
-    return connection.execute('SELECT name FROM cities WHERE id = %s', (city_id,)).fetchone()[0]
+    return connection.execute('SELECT id, name FROM cities WHERE id = %s', (city_id,)).fetchone()
 
 
 def save_pacemaker_profile(pacemaker_id: int, version: int, about: str,
@@ -405,7 +410,7 @@ def save_pacemaker_profile(pacemaker_id: int, version: int, about: str,
         club_id = _profile_choice(connection, 'running_clubs', club)
         connection.execute(
             """UPDATE pacemakers SET motto = %s, contacts = %s, achievements = %s, avatar_key = %s,
-                   login = %s, city_id = %s, club_id = %s, personal_records = %s, donation_url = %s,
+                   login = %s, city_id = %s, city_source_event_id = NULL, club_id = %s, personal_records = %s, donation_url = %s,
                    preferred_distances = COALESCE(%s, preferred_distances),
                    profile_version = profile_version + 1, profile_updated_at = now()
                WHERE id = %s""",
@@ -637,6 +642,7 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
     distance = result.event_distance
     target_time_type = _target_time_type_from_target_time(target_time)
     manual = isinstance(result, ManualResult)
+    city_id = None
 
     with connect_database() as connection:
         if review and (not account or not account.is_admin or event_id != review.event_id):
@@ -653,7 +659,9 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
         if event_id is None:
             event = _find_import_event(connection, result, account, lock=True)
             if event is None:
-                city = _save_event_city(connection, result.city) if manual else result.city
+                city = result.city
+                if city:
+                    city_id, city = _event_city(connection, city)
                 organizer_id = _infer_event_organizer(connection, result)
                 event_id, = connection.execute(
                     """INSERT INTO events (source_event_id, name, distance_km, target_time_type,
@@ -720,14 +728,17 @@ def save_race_result(result: RaceResult, target_time: str, account=None, *, even
                 raise ValueError("Пейсмейкер не найден. Выберите профиль заново.")
             pacemaker_id = row[0]
         else:
+            if event.city and city_id is None:
+                city_id, _ = _event_city(connection, event.city)
             pacemaker_id = connection.execute(
-                """INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name)
-                   VALUES (%s, %s, %s, %s)
+                """INSERT INTO pacemakers (last_name, first_name, normalized_last_name, normalized_first_name,
+                                           city_id, city_source_event_id)
+                   VALUES (%s, %s, %s, %s, %s, %s)
                    ON CONFLICT ((lower(btrim(last_name))), (lower(btrim(first_name))))
                    DO UPDATE SET normalized_last_name = COALESCE(pacemakers.normalized_last_name, EXCLUDED.normalized_last_name),
                                  normalized_first_name = COALESCE(pacemakers.normalized_first_name, EXCLUDED.normalized_first_name)
                    RETURNING COALESCE(merged_into_id, id)""",
-                (last_name, first_name, *normalized),
+                (last_name, first_name, *normalized, city_id, event.id if event.is_draft or review else None),
             ).fetchone()[0]
         if manual and connection.execute(
             'SELECT 1 FROM race_results WHERE event_id = %s AND pacemaker_id = %s', (event.id, pacemaker_id),
@@ -1037,10 +1048,15 @@ def save_event_draft(event_id, account, target_time_type, *, action, config, pac
         if action in ('submit', 'publish'):
             validate_locked_team(connection, event_id, confirmed_team)
         _set_event_organizer(connection, event_id, organizer)
-        if city:
-            canonical_city = _save_event_city(connection, city)
-            if canonical_city != city:
-                connection.execute('UPDATE events SET city = %s WHERE id = %s', (canonical_city, event_id))
+        city_id, canonical_city = _event_city(connection, city)
+        if canonical_city != city:
+            connection.execute('UPDATE events SET city = %s WHERE id = %s', (canonical_city, event_id))
+        connection.execute(
+            """UPDATE pacemakers p SET city_id = %s, profile_version = profile_version + 1
+               WHERE p.city_source_event_id = %s AND p.city_id IS DISTINCT FROM %s
+                 AND EXISTS (SELECT 1 FROM race_results r WHERE r.event_id = %s AND r.pacemaker_id = p.id)""",
+            (city_id, event_id, city_id, event_id),
+        )
         if action != 'submit':
             return True, None
         request_id, = connection.execute(
