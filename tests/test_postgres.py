@@ -2422,12 +2422,31 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
 
     settings_url = draft + '?team=' + team
     assert 'value="Алексей Петров"' in client.get(settings_url).text
+    with database() as connection:
+        profile_id, = connection.execute(
+            """INSERT INTO pacemakers (last_name, first_name, normalized_first_name, account_id)
+               VALUES ('Соколова', 'Катрин', 'Екатерина', %s) RETURNING id""", (captain_id,),
+        ).fetchone()
+    actor = replace(captain, pacemaker_id=profile_id)
+    linked = client.get(settings_url).text
+    assert 'value="Екатерина Соколова"' in linked and 'name="contact" type="text" value=""' in linked
+    with database() as connection:
+        connection.execute(
+            """UPDATE pacemakers SET contacts = '[{"type":"vk","value":"https://vk.com/other_contact"},
+               {"type":"telegram","value":"https://t.me/first_contact"},
+               {"type":"telegram","value":"https://t.me/second_contact"}]' WHERE id = %s""", (profile_id,),
+        )
+    linked = client.get(settings_url).text
+    assert 'value="https://t.me/first_contact"' in linked and 'value="telegram" selected' in linked
+    assert 'second_contact' not in linked and 'other_contact' not in linked
+    captain = actor
     for fields in (dict(sender_name='  '), dict(sender_name='Алексей'), dict(sender_name='А' * 240 + ' Б'),
                    dict(contact=''), dict(contact='@abc'), dict(contact_kind='email', contact='oops'),
                    dict(contact_kind='other')):
         failed = client.post(draft, data=dict(payload, body='Команда', **fields))
         assert failed.status_code == 422 and '>Команда</textarea>' in failed.text
     assert 'value="Алексей Иванов"' in failed.text
+    assert 'first_contact' not in failed.text
     assert db.get_latest_moderation(event_id) is None and not telegram.called
     assert client.post(draft, data=dict(payload, action='publish')).status_code == 403
     no_guidance = client.post(draft, data=dict(payload, body='Список команды', finish_guidance=' \n '))
@@ -2507,6 +2526,7 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     assert reason in client.get(page).text
     restored = client.get(settings_url).text
     assert 'value="Алексей Иванов"' in restored and 'value="https://t.me/runner_test"' in restored
+    assert db.get_pacemaker_profile(profile_id, with_results=False).contacts[1]['value'] == 'https://t.me/first_contact'
     telegram.side_effect = None
     telegram.return_value = httpx.Response(200, json={'ok': True})
     body = 'Список команды <текст>\n' + 'я' * (support.MAX_TEXT - len('Список команды <текст>\n'))

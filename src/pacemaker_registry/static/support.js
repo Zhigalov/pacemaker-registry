@@ -65,7 +65,14 @@
   }
 
   if (channel) {
-    channel.addEventListener('change', updateContact);
+    const values = new Map();
+    let previous = channel.value;
+    channel.addEventListener('change', () => {
+      values.set(previous, contact.value);
+      previous = channel.value;
+      contact.value = values.get(previous) || '';
+      updateContact();
+    });
     updateContact();
   }
   files.addEventListener('change', resetFiles);

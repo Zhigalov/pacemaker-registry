@@ -36,6 +36,7 @@ from pacemaker_registry.db import (
     check_result_event,
     get_sibling_distances,
     get_event_results,
+    get_pacemaker_profile,
     set_visibility,
     get_latest_moderation,
     save_event_draft,
@@ -200,6 +201,24 @@ def _require_event_editor(account, event):
         raise HTTPException(403, "Настройки доступны капитану этого соревнования или администратору.")
 
 
+def _moderation_sender(account, moderation):
+    if moderation and moderation["submitted_by"] == account.id and moderation["sender_name"]:
+        return {key: moderation[key] for key in ("sender_name", "contact_kind", "contact")}
+    profile = get_pacemaker_profile(account.pacemaker_id, with_results=False) if account.pacemaker_id else None
+    if not profile:
+        return {"sender_name": " ".join(filter(None, (account.first_name, account.last_name)))}
+    sender = {"sender_name": f"{profile.first_name} {profile.last_name}"}
+    for contact in profile.contacts:
+        if contact.get("type") == "telegram":
+            try:
+                sender["contact"] = support.normalize_contact("telegram", contact.get("value", ""))
+            except ValueError:
+                continue
+            sender["contact_kind"] = "telegram"
+            break
+    return sender
+
+
 def _event_response(request, event, *, review=None, values=None, pace_values=None, splits_enabled=None,
                     error=None, saved=False, notice=None, status_code=200, result=None, result_url="",
                     target_time_type=None, draft_settings=False, draft_metadata=None, body=None, finish_guidance=None,
@@ -219,6 +238,8 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
         siblings = get_sibling_distances(event, auth.request_account(request)) if event.source_event_id else ()
         in_workflow = event.status in (EventStatus.DRAFT, EventStatus.PENDING_REVIEW)
         moderation = get_latest_moderation(event.id) if in_workflow else None
+        if draft_settings and not is_admin and sender is None:
+            sender = _moderation_sender(auth.require_account(request), moderation)
         if splits_enabled is None:
             splits_enabled = event.splits_enabled
             # Enabling splits explicitly saves the pace formula, disabling sets the flag to false.
@@ -244,12 +265,6 @@ def _event_response(request, event, *, review=None, values=None, pace_values=Non
             body = moderation["body"]
         if finish_guidance is None:
             finish_guidance = moderation["finish_guidance"]
-    if draft_settings and not is_admin and sender is None:
-        account = auth.require_account(request)
-        if moderation and moderation["submitted_by"] == account.id and moderation["sender_name"]:
-            sender = {key: moderation[key] for key in ("sender_name", "contact_kind", "contact")}
-        else:
-            sender = {"sender_name": " ".join(filter(None, (account.first_name, account.last_name)))}
     return templates.TemplateResponse(
         request=request, name="event.html",
         context={
