@@ -81,7 +81,25 @@
   .support-entries a > .support-date { grid-column: 1 / -1; }
 }
 .moderation-proof > .event-note { margin: 0; }
-.moderation-decision { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap) 1rem; }
-.moderation-decision details { margin: 0; }
+.moderation-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--control-gap) 1rem;
+  margin-top: .85rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
+.moderation-decision .result-links { margin: 0 auto 0 0; }
+.moderation-decision details { margin: 0; font-size: .9rem; }
+.moderation-decision summary { color: var(--danger-ink); }
 .moderation-decision details[open] { flex-basis: 100%; }
-.moderation-decision .support-form { margin-top: .65rem; }
+.moderation-decision details[open] + form { display: none; }
+.moderation-decision .button { min-height: 2.5rem; padding: .5rem .85rem; font-size: .88rem; }
+@media (max-width: 48rem) {
+  .moderation-decision, .moderation-decision .result-links { justify-content: space-between; }
+  .moderation-decision .result-links { flex-basis: 100%; }
+}
+@media (max-width: 23rem) {
+  .moderation-decision .result-links span { display: none; }
+}

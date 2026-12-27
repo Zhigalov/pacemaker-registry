@@ -2442,6 +2442,12 @@ def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_s
         assert f'href="{page}{edit}">Редактировать</a>' in html
         assert 'preview-result' not in html and 'Добавить вручную' not in html
         assert 'Удалить результат' not in html and 'Перейти к настройкам' not in html
+    before, actions = client.get(inbox).text.split('<footer class="moderation-decision">')
+    actions = actions.split('</footer>')[0]
+    assert f'href="{page}"' not in before and 'edit_review' not in before
+    assert f'href="{page}"' in actions and f'href="{page}{edit}"' in actions
+    assert 'value="approve"' in actions and 'value="reject"' in actions
+    assert 'name="reason"' in actions and 'required' in actions
     assert client.get('/add', params=link).status_code == 422
     assert client.post('/results', data=form).status_code == 422
     assert client.get(f'/events/{event.id + 1}' + edit).status_code == 409
@@ -2485,7 +2491,9 @@ def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_s
     assert len(db.get_event_results(updated)) == 3
     assert db.load_registry(event_id=event.id).result_count == 0
     assert client.post(inbox + '/decision', data={'action': 'approve'}).status_code == 303
-    assert 'edit_review' not in client.get(inbox).text
+    closed = client.get(inbox).text
+    assert f'href="{page}"' in closed
+    assert 'edit_review' not in closed and 'moderation-decision' not in closed
     assert client.post('/results' + edit, data=form).status_code == 409
     assert client.post(settings, data=payload).status_code == 409
     assert len(db.get_event_results(db.get_event(event.id))) == 3
