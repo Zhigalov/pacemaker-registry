@@ -13,6 +13,7 @@ from pacemaker_registry import auth, main
     ('GET', '/events/invalid-id', 422, 'Проверьте введённые данные'),
 ])
 def test_client_errors_are_readable_pages(monkeypatch, method, path, status, heading):
+    monkeypatch.setenv('YANDEX_OAUTH_CLIENT_ID', 'example-client')
     monkeypatch.setattr(auth, 'request_account', lambda request: None)
     with TestClient(main.app) as client:
         response = client.request(method, path, headers={'Accept': 'text/html'})
@@ -20,6 +21,7 @@ def test_client_errors_are_readable_pages(monkeypatch, method, path, status, hea
     assert response.headers['content-type'].startswith('text/html')
     assert response.headers['cache-control'] == 'no-store'
     assert f'Ошибка {status}' in response.text and heading in response.text
+    assert 'class="button site-account" href="/auth/yandex' in response.text
     assert 'href="/support">Открыть форму обратной связи' in response.text
     if status == 405:
         assert 'GET' in response.headers['allow']
@@ -36,6 +38,7 @@ def test_explicit_json_requests_keep_their_error_format():
 
 
 def test_unexpected_import_failure_offers_recovery_without_revealing_details(monkeypatch):
+    monkeypatch.setenv('YANDEX_OAUTH_CLIENT_ID', 'example-client')
     detail = 'PRIVATE ERROR DETAILS'
     monkeypatch.setattr(main, 'load_race_result', AsyncMock(side_effect=TypeError(detail)))
     with TestClient(main.app, raise_server_exceptions=False) as client:
@@ -43,6 +46,7 @@ def test_unexpected_import_failure_offers_recovery_without_revealing_details(mon
     assert response.status_code == 500
     assert response.headers['content-type'].startswith('text/html')
     assert 'Ошибка 500' in response.text
+    assert 'href="/auth/yandex">Войти</a>' in response.text
     assert 'href="/add">Вернуться к добавлению результата' in response.text
     assert 'href="/support">Открыть форму обратной связи' in response.text
     assert 'href="/">На главную' in response.text

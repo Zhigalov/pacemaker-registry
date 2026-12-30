@@ -10,10 +10,13 @@
   <p>Если ошибка повторится, сделайте скриншот этой страницы и приложите его к обращению. Скриншот также можно отправить Сергею в Telegram.</p>
   {% endif %}
   <div class="error-page-actions">
-    {% if import_error %}
+    {% set needs_login = status_code == 401 and yandex_login_enabled and not signed_in_account %}
+    {% if needs_login %}
+    <a class="button button--primary" href="{{ login_url }}">Войти через Яндекс</a>
+    {% elif import_error %}
     <a class="button button--primary" href="/add">Вернуться к добавлению результата</a>
     {% endif %}
-    <a class="button{% if not import_error %} button--primary{% endif %}" href="/support">Открыть форму обратной связи</a>
+    <a class="button{% if not (needs_login or import_error) %} button--primary{% endif %}" href="/support">Открыть форму обратной связи</a>
     <a class="quiet-link" href="/">На главную</a>
   </div>
   {% if server_error %}<a class="quiet-link" href="https://t.me/sergey_zhigalov">Написать Сергею в Telegram</a>{% endif %}

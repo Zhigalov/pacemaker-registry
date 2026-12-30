@@ -52,7 +52,7 @@
       </div>
       <script src="{{ asset_url('account-menu.js') }}" defer></script>
       {% else %}
-      <a class="button site-account" href="/auth/yandex">Войти</a>
+      <a class="button site-account" href="{{ login_url }}">Войти</a>
       {% endif %}
     {% endif %}
   </div>

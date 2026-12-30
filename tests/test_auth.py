@@ -1,6 +1,6 @@
 from base64 import urlsafe_b64encode
 from hashlib import sha256
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
@@ -135,7 +135,43 @@ def test_callback_errors(client, monkeypatch, query, message):
 def test_login_is_hidden_when_not_configured(client, monkeypatch):
     monkeypatch.delenv("YANDEX_OAUTH_CLIENT_ID")
     assert 'href="/auth/yandex"' not in client.get("/").text
+    assert '/auth/yandex' not in client.get("/admin/support/moderation/3").text
     assert client.get("/auth/yandex").status_code == 404
+
+
+@pytest.mark.parametrize("path", [
+    "/admin/support/moderation/3", "/admin/support/4", "/admin/support",
+    "/admin/roles", "/admin/names", "/add/manual", "/pacemakers/5/edit",
+])
+def test_guest_can_sign_in_from_protected_page(client, path, monkeypatch):
+    page = client.get(path)
+    assert page.status_code == 401
+    login_url = "/auth/yandex?" + urlencode({"return_to": path})
+    assert f'href="{login_url}">Войти</a>' in page.text
+    assert f'href="{login_url}">Войти через Яндекс</a>' in page.text
+    redirect = client.get(login_url)
+    state, = parse_qs(urlsplit(redirect.headers["location"]).query)["state"]
+    monkeypatch.setattr(auth, "yandex_identity", lambda *args: auth.YandexIdentity("123"))
+    monkeypatch.setattr(auth, "create_session", lambda *args: "t" * 43)
+    callback = client.get(auth.CALLBACK_PATH, params={"state": state, "code": "sample-code"})
+    assert callback.status_code == 303 and callback.headers["location"] == path
+    if path.startswith("/admin/"):
+        monkeypatch.setattr(auth, "current_account", lambda request: auth.SignedInAccount(10, "user", None))
+        denied = client.get(path)
+        assert denied.status_code == 403
+        assert 'aria-label="Меню аккаунта"' in denied.text and 'Войти через Яндекс' not in denied.text
+
+
+def test_login_rejects_unknown_return_destination(client, monkeypatch):
+    response = client.get("/auth/yandex", params={"return_to": "//example.org"})
+    state, verifier = client.cookies[auth.FLOW_COOKIE].split(".")
+    assert response.status_code == 303
+    client.cookies.clear()
+    client.cookies.set(auth.FLOW_COOKIE, f"{state}.{verifier}.//example.org")
+    monkeypatch.setattr(auth, "yandex_identity", lambda *args: auth.YandexIdentity("123"))
+    monkeypatch.setattr(auth, "create_session", lambda *args: "t" * 43)
+    callback = client.get(auth.CALLBACK_PATH, params={"state": state, "code": "sample-code"})
+    assert callback.headers["location"] == "/account/profile"
 
 
 def test_account_without_photo_has_initial(client, monkeypatch):

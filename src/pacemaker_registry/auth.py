@@ -23,6 +23,11 @@ SESSION_COOKIE = "__Host-pacers-session"
 FLOW_SECONDS = 600
 SESSION_SECONDS = 7 * 24 * 60 * 60
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+# Only local page paths can be carried through the OAuth cookie.
+LOGIN_RETURN_PATH = re.compile(
+    r"/(?:admin/(?:support(?:/(?:moderation/)?[1-9][0-9]{0,18})?|roles|names)"
+    r"|pacemakers/[1-9][0-9]{0,18}/edit|add/manual)"
+)
 COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "lax", "path": "/"}
 
 AUTH_MESSAGES = {
@@ -101,8 +106,12 @@ def require_write(request: Request) -> SignedInAccount:
 
 
 def auth_context(request: Request) -> dict:
+    login_url = "/auth/yandex"
+    if request.method == "GET" and LOGIN_RETURN_PATH.fullmatch(request.url.path):
+        login_url += "?" + urlencode({"return_to": request.url.path})
     return {
         "yandex_login_enabled": oauth_settings() is not None,
+        "login_url": login_url,
         "signed_in_account": request_account(request),
         "auth_message": AUTH_MESSAGES.get(request.query_params.get("auth_error"))
         if request.url.path == "/" else None,
@@ -171,7 +180,8 @@ def _redirect(location: str) -> RedirectResponse:
 
 
 @router.get("/yandex")
-def login(review_for: int | None = None, link_for: int | None = None) -> RedirectResponse:
+def login(review_for: int | None = None, link_for: int | None = None,
+          return_to: str | None = None) -> RedirectResponse:
     settings = oauth_settings()
     if settings is None:
         raise HTTPException(404)
@@ -194,6 +204,8 @@ def login(review_for: int | None = None, link_for: int | None = None) -> Redirec
         flow += f".link-{link_for}"
     elif review_for and 0 < review_for <= 9223372036854775807:
         flow += f".{review_for}"
+    elif return_to and LOGIN_RETURN_PATH.fullmatch(return_to):
+        flow += f".{return_to}"
     response.set_cookie(FLOW_COOKIE, flow, max_age=FLOW_SECONDS, **COOKIE_OPTIONS)
     return response
 
@@ -267,6 +279,8 @@ def callback(request: Request) -> RedirectResponse:
                 location += f"?candidate_id={candidate[1]}"
             elif re.fullmatch(r"[1-9][0-9]{0,18}", destination):
                 location = f"/pacemakers/{destination}#reviews"
+            elif LOGIN_RETURN_PATH.fullmatch(destination):
+                location = destination
         except (httpx.HTTPError, ValueError, KeyError, TypeError, PsycopgError, RuntimeError):
             location = "/?auth_error=unavailable"
     response = _redirect(location)

@@ -4,11 +4,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
+from pacemaker_registry import auth
+
 
 CLIENT_ERROR = ('Не удалось выполнить запрос', 'Проверьте адрес или вернитесь на главную и попробуйте ещё раз.')
 SERVER_ERROR = ('Что-то пошло не так', 'Реестр не смог обработать запрос. Попробуйте ещё раз через несколько минут.')
 MESSAGES = {
-    401: ('Нужно войти в реестр', 'Войдите на главной странице и повторите действие.'),
+    401: ('Нужно войти в реестр', 'Чтобы продолжить, войдите в аккаунт, у которого есть доступ.'),
     403: ('Доступ ограничен', 'У вашего аккаунта нет доступа к этой странице или действию.'),
     404: ('Страница не найдена', 'Проверьте адрес или откройте нужный раздел с главной.'),
     405: ('Это действие здесь недоступно', 'Откройте нужную страницу с главной и повторите действие.'),
@@ -40,11 +42,12 @@ def install_error_handlers(app, templates):
         if not _wants_html(request):
             return _no_cache(JSONResponse({'detail': title}, status_code=status_code, headers=headers))
         path = request.url.path
-        # Error rendering skips context processors so it also works when account handling fails.
+        # Reuse the account already loaded by middleware, even during a database outage.
         html = templates.get_template('error.html').render(
             request=request, status_code=status_code, title=title, explanation=explanation,
             server_error=server_error,
             import_error=path in ('/add', '/results') or path.endswith('/preview-result'),
+            **auth.auth_context(request),
         )
         return _no_cache(HTMLResponse(html, status_code=status_code, headers=headers))
 
