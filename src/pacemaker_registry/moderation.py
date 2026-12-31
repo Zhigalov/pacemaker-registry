@@ -1,4 +1,5 @@
 """Administrator review of submitted competitions."""
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
@@ -110,7 +111,7 @@ def create_moderation_router(templates):
         return templates.TemplateResponse(request=request, name='event_moderation.html', headers=support.PRIVATE,
             status_code=409 if error else 200,
             context={'entry': entry, 'event': event, 'team_results': team, 'delivery': delivery, 'saved': saved,
-                     'roster': TeamRoster.from_results(team), 'error': error,
+                     'roster': TeamRoster.from_results(team), 'error': error, 'finish_config': asdict(event.formula),
                      'notifications_enabled': support._telegram_settings() is not None})
 
     @router.get(URL + '/{request_id}/images/{position}')

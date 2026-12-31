@@ -13,9 +13,7 @@
 <script src="{{ asset_url('support.js') }}" defer></script>
 {% endif %}
 {% if event.is_public or draft_settings %}
-<script src="{{ asset_url('rating-models.js') }}" defer></script>
-<script src="{{ asset_url('chart-utils.js') }}" defer></script>
-<script src="{{ asset_url('event-rating.js') }}" defer></script>
+{% include '_rating_chart_scripts.html' %}
 <script src="{{ asset_url('pace-rating.js') }}" defer></script>
 {% elif editing_team %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
 {% endblock %}

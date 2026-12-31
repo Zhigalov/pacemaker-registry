@@ -87,6 +87,24 @@
 @media (width < 46rem) {
   .moderation-sender .support-contact label:first-child { grid-column: 1 / -1; }
 }
+.moderation-finish { display: grid; gap: var(--section-gap); }
+.moderation-finish h3 { margin: 0; font-size: .95rem; }
+.moderation-finish dl { margin: .6rem 0 0; font-size: .88rem; line-height: 1.6; }
+.moderation-finish dl > div { display: grid; grid-template-columns: 6.75rem 1fr; }
+.moderation-finish dt { font-weight: 650; color: var(--score-green); }
+.moderation-finish dl > div:last-child dt { color: var(--danger); }
+.moderation-finish dd { margin: 0; font-variant-numeric: tabular-nums; }
+.moderation-finish .event-chart-wrap { margin: 0; align-self: start; font-size: .84rem; container-type: inline-size; }
+.moderation-finish .event-chart text { font-size: 16px; }
+@container (width < 600px) {
+  .moderation-finish .event-chart text { font-size: 22px; }
+}
+@container (width < 400px) {
+  .moderation-finish .event-chart text { font-size: 28px; }
+}
+@media (min-width: 52rem) {
+  .moderation-finish { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+}
 .moderation-decision {
   display: flex;
   flex-wrap: wrap;

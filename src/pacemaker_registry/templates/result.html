@@ -5,9 +5,7 @@
 {% block head %}
 <script src="{{ asset_url('icon-tooltips.js') }}" defer></script>
 <script src="{{ asset_url('result-markers.js') }}" defer></script>
-<script src="{{ asset_url('rating-models.js') }}" defer></script>
-<script src="{{ asset_url('chart-utils.js') }}" defer></script>
-<script src="{{ asset_url('event-rating.js') }}" defer></script>
+{% include '_rating_chart_scripts.html' %}
 <script src="{{ asset_url('pace-rating.js') }}" defer></script>
 {% endblock %}
 {% block page_class %} result-detail{% endblock %}

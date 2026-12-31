@@ -1,5 +1,12 @@
 {% extends "_admin_support_layout.html" %}
 {% block title %}Заявка №{{ entry.id }} — Реестр пейсмейкеров{% endblock %}
+{% block head %}
+{{ super() }}
+{% include '_rating_chart_scripts.html' %}
+{% endblock %}
+{% macro seconds(value) -%}
+  {{- '+' if value > 0 else '' }}{{ '%g'|format(value)|replace('-', '−')|replace('.', ',') }}&nbsp;с
+{%- endmacro %}
 {% block content %}
 <section class="support-shell section-stack">
   <header class="event-heading">
@@ -28,12 +35,25 @@
     <h2>Состав команды</h2>
     {% with images_url='/admin/support/moderation/' ~ entry.id ~ '/images' %}{% include '_request_content.html' %}{% endwith %}
   </section>
-  {% if entry.finish_guidance %}
-  <section class="event-editor support-message">
-    <h2>Установка капитана по финишному времени</h2>
-    <p class="support-text">{{ entry.finish_guidance }}</p>
+  <section class="event-editor moderation-finish" data-rating-widget>
+    <div>
+      <h2>Установка капитана по финишному времени</h2>
+      <p class="support-text">{{ entry.finish_guidance or 'Установка не указана.' }}</p>
+      <h3>Текущая шкала оценки{% if event.target_time_type %} · {{ 'саб-минута' if event.target_time_type == 'sub_minute' else 'ровное время' }}{% endif %}</h3>
+      <dl>
+        <div>
+          <dt>Допуск</dt>
+          <dd>{% if finish_config.left_good == finish_config.right_good %}0 с{% else %}от {{ seconds(finish_config.left_good) }} до {{ seconds(finish_config.right_good) }}{% endif %}</dd>
+        </div>
+        <div>
+          <dt>Красная зона</dt>
+          <dd>раньше {{ seconds(finish_config.left_bad) }} или позже {{ seconds(finish_config.right_bad) }}</dd>
+        </div>
+      </dl>
+    </div>
+    {% include '_rating_chart.html' %}
+    <script type="application/json" data-rating-config>{{ finish_config | tojson }}</script>
   </section>
-  {% endif %}
   {% if entry.withdrawn_at %}
   <section class="event-editor support-resolution">
     <h2>Заявка отозвана</h2>

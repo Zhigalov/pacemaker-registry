@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import date, timedelta
+import json
 import os
 import re
 from uuid import uuid4
@@ -68,6 +69,15 @@ def complete_team(event, account, *, review=None):
 
 def confirmation(html):
     return re.search(r'name="team" value="([a-f0-9]+)"', html)[1]
+
+
+def assert_moderation_chart(html, formula):
+    assert 'data-rating-widget' in html and 'data-event-chart' in html
+    assert 'data-event-rating' not in html and 'data-reset-rating' not in html
+    for script in ('rating-models.js', 'chart-utils.js', 'event-rating.js'):
+        assert f'/static/{script}?' in html
+    config = re.search(r'data-rating-config>(.*?)</script>', html)[1]
+    assert json.loads(config) == asdict(formula)
 
 
 def save_published_result(result, target_time):
@@ -2572,6 +2582,7 @@ def test_event_moderation_workflow(database, admin_session, monkeypatch, attach_
     assert 'Алексей Иванов' in detail.text
     assert 'href="https://t.me/runner_test"' in detail.text and 'Написать в Telegram' in detail.text
     assert finish_guidance in detail.text
+    assert_moderation_chart(detail.text, db.get_event(event_id).formula)
     attachment = client.get(review + '/images/1')
     assert attachment.headers['cache-control'] == 'private, no-store'
     assert Image.open(BytesIO(attachment.content)).format == 'WEBP'
@@ -2735,6 +2746,9 @@ def test_admin_edits_team_and_settings_without_reopening_draft(database, admin_s
     updated = db.get_event(event.id)
     assert updated.city == 'Казань' and updated.organizer_name == 'Другой клуб'
     assert updated.splits_enabled and updated.formula.left_good == -11
+    reviewed = client.get(inbox).text
+    assert_moderation_chart(reviewed, updated.formula)
+    assert 'от −11&nbsp;с до 0&nbsp;с' in reviewed
     assert db.get_latest_moderation(event.id) == review
     assert updated.status == pending.status == EventStatus.PENDING_REVIEW
     assert len(db.get_event_results(updated)) == 5
