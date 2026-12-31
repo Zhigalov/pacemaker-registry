@@ -1,20 +1,31 @@
-<section class="event-editor draft-team" id="team" aria-labelledby="draft-team-title">
-  <h2 id="draft-team-title">Команда <span>{{ roster.count if roster else team_results | length }}</span></h2>
-  {% if notice == 'result_removed' %}<p class="success-message success-message--compact" role="status">Результат удалён.</p>{% endif %}
-  {% if roster %}
-    {% include '_team_requirement.html' %}
-    {% set import_label = {0: 'Добавить первого пейсмейкера', 1: 'Добавить второго пейсмейкера', 2: 'Добавить третьего пейсмейкера'}.get(roster.count, 'Добавить ещё пейсмейкера') %}
+{% macro team_inputs() %}
+  {% if editing_team or can_add_to_published %}
+    {% if roster %}
+      {% set import_label = {0: 'Добавить первого пейсмейкера', 1: 'Добавить второго пейсмейкера', 2: 'Добавить третьего пейсмейкера'}.get(roster.count, 'Добавить ещё пейсмейкера') %}
+    {% endif %}
+    {% with import_action='/events/' ~ event.id ~ '/preview-result' ~ edit_query, embedded=true %}{% include '_import_form.html' %}{% endwith %}
   {% endif %}
-  {% include '_event_team_list.html' %}
-{% if editing_team %}
-  {% with import_action='/events/' ~ event.id ~ '/preview-result' ~ edit_query, embedded=true %}{% include '_import_form.html' %}{% endwith %}
-{% endif %}
-{% if can_edit_event %}
   <div class="result-links">
     <a class="quiet-link" href="/add/manual?dnf=true&amp;event_id={{ event.id }}{% if review %}&amp;edit_review={{ review.id }}{% endif %}">Добавить сход</a>
-    {% if editing_team and signed_in_account.is_admin %}<a class="quiet-link" href="/add/manual?event_id={{ event.id }}{% if review %}&amp;edit_review={{ review.id }}{% endif %}">Добавить вручную →</a>{% endif %}
+    {% if signed_in_account.is_admin %}<a class="quiet-link" href="/add/manual?event_id={{ event.id }}{% if review %}&amp;edit_review={{ review.id }}{% endif %}">Добавить вручную →</a>{% endif %}
   </div>
-{% endif %}
+{% endmacro %}
+<section class="event-editor draft-team" id="team" aria-labelledby="draft-team-title">
+  <div class="team-heading">
+    <h2 id="draft-team-title">Команда <span>{{ roster.count if roster else team_results | length }}</span></h2>
+    {% if can_add_to_published %}
+    <details class="team-add flag-editor"{% if result_url %} open{% endif %}>
+      <summary>Добавить участника</summary>
+      <p class="event-note">После сохранения результат сразу появится в соревновании.</p>
+      {{ team_inputs() }}
+      {% include '_import_result.html' %}
+    </details>
+    {% endif %}
+  </div>
+  {% if notice == 'result_removed' %}<p class="success-message success-message--compact" role="status">Результат удалён.</p>{% endif %}
+  {% if roster %}{% include '_team_requirement.html' %}{% endif %}
+  {% include '_event_team_list.html' %}
+  {% if can_edit_event and not can_add_to_published %}{{ team_inputs() }}{% endif %}
 </section>
 {% if editing_team %}
 {% include '_import_result.html' %}

@@ -857,7 +857,9 @@ async def preview_team_result(
     account = auth.require_write(request)
     event = await run_in_threadpool(_load_event_or_404, request, event_id)
     _require_event_editor(account, event)
-    if not event.is_draft and not review:
+    if event.is_public and not account.is_admin:
+        raise HTTPException(403, "Добавлять участников со страницы опубликованного соревнования может только администратор.")
+    if not (event.is_draft or review or event.is_public):
         raise HTTPException(409, "Добавление участников на этой странице недоступно.")
     return await _preview_result(request, result_url, team_event=event, review=review)
 
@@ -897,7 +899,7 @@ async def save_result(
         error, status_code = "Не удалось сохранить результат. Попробуйте ещё раз.", 503
     else:
         return result_redirect(saved, from_team=event_id is not None, review=review)
-    if event and (event.is_draft or review):
+    if event and (event.is_draft or review or (event.is_public and account.is_admin)):
         return await run_in_threadpool(_event_response, request, event, error=error, review=review,
                                        result_url=result_url, status_code=status_code)
     return _add_response(request, result_url=result_url, event=event, error=error, status_code=status_code)

@@ -3,6 +3,7 @@
 {% from '_city_suggest.html' import city_suggest %}
 {% from '_organizer_suggest.html' import organizer_suggest %}
 {% set editing_team = event.is_draft or review %}
+{% set can_add_to_published = event.is_public and signed_in_account and signed_in_account.is_admin %}
 {% set edit_query = '?edit_review=' ~ review.id if review else '' %}
 {% block title %}{{ event.name }} — Реестр пейсмейкеров{% endblock %}
 {% block analytics %}{% if not draft_settings %}{{ super() }}{% endif %}{% endblock %}
@@ -15,7 +16,10 @@
 {% if event.is_public or draft_settings %}
 {% include '_rating_chart_scripts.html' %}
 <script src="{{ asset_url('pace-rating.js') }}" defer></script>
-{% elif editing_team %}<script src="{{ asset_url('add.js') }}" defer></script>{% endif %}
+{% endif %}
+{% if can_add_to_published or (editing_team and not draft_settings) %}
+<script src="{{ asset_url('add.js') }}" defer></script>
+{% endif %}
 {% endblock %}
 {% macro red_finish_zone(side, title) %}
 {% set early = side == 'left' %}

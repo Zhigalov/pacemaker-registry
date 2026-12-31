@@ -1378,6 +1378,74 @@ def test_competition_draft_lifecycle_and_visibility(database, monkeypatch, admin
     assert client.post("/results", data=result_form).headers["location"].endswith("?notice=duplicate")
 
 
+def test_admin_adds_missing_participants_on_published_event(database, monkeypatch, admin_session):
+    from fastapi.testclient import TestClient
+    from pacemaker_registry import main
+
+    migrate.migrate()
+    with database() as connection:
+        captain, admin = [auth.SignedInAccount(id, None, None, is_admin=is_admin)
+                          for id, is_admin in connection.execute(
+            "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('1', false), ('2', true) RETURNING id, is_admin"
+        )]
+    event = db.save_race_result(sample(), '00:50', captain).event
+    formula = EventRatingConfig(left_good=-11)
+    assert db.save_event_draft(event.id, admin, 'round', action='publish', config=formula, pace_config=None,
+                               splits_enabled=False, held_on=date.today(), city='Москва', organizer='Клуб',
+                               confirmed_team=complete_team(event, captain))[0]
+    path = f'/events/{event.id}'
+    preview = path + '/preview-result'
+    link = {'result_url': 'https://results.runc.run/event/test/result/42/'}
+    form = dict(link, event_id=event.id, target_time='00:50')
+    runner = sample(athlete_name='Смирнов Павел', source_url=link['result_url'])
+
+    async def fetch(url):
+        assert url == runner.source_url
+        return runner
+
+    monkeypatch.setattr(main, 'load_race_result', fetch)
+    monkeypatch.setattr(auth, 'request_account', lambda request: actor)
+    client = TestClient(main.app, follow_redirects=False)
+    for actor, status in ((None, 401), (auth.SignedInAccount(777, None, None), 403), (captain, 403)):
+        page = client.get(path).text
+        assert preview not in page and 'Добавить участника' not in page
+        assert client.post(preview, data=link).status_code == status
+    assert 'Добавить сход' in page
+
+    actor = admin
+    page = client.get(path).text
+    assert 'Добавить участника' in page and f'action="{preview}"' in page
+    assert f'href="/add/manual?event_id={event.id}"' in page and 'Добавить сход' in page
+    assert 'add.js?' in page and 'event-rating.js?' in page
+    assert 'Удалить результат' not in page and 'Вся команда добавлена' not in page
+    result = client.post(preview, data=link)
+    assert result.status_code == 200 and 'Смирнов Павел' in result.text
+    assert f'name="event_id" value="{event.id}"' in result.text
+    assert 'Добавить результат' in result.text and 'Добавить в черновик' not in result.text
+    assert len(db.get_event_results(event)) == 3
+    runner = replace(runner, distance_km='5')
+    for route, data in ((preview, link), ('/results', form)):
+        failed = client.post(route, data=data)
+        assert failed.status_code == 422 and 'дистанция 5 км' in failed.text
+        assert 'Откройте карточку нужной дистанции' in failed.text
+        assert f'action="{preview}"' in failed.text and runner.source_url in failed.text
+    runner = replace(runner, distance_km='10', source_event_id='another')
+    assert client.post(preview, data=link).status_code == 422
+    runner = replace(runner, source_event_id=event.source_event_id)
+    assert client.post('/results', data=form).headers['location'] == path + '?notice=added'
+    assert client.post('/results', data=form).headers['location'] == path + '?notice=duplicate'
+    manual = dict(intent='save', event_id=event.id, athlete_name='Тестова Мария', time_source='Протокол',
+                  target_time='55:00', chip_time='54:59', time_confirmed='true')
+    assert client.post('/add/manual', data=manual).headers['location'] == path + '?notice=added'
+    updated = db.get_event(event.id)
+    assert updated.is_public and updated.formula == formula and not updated.splits_enabled
+    assert db.get_latest_moderation(event.id) is None
+    actor = None
+    visible = client.get(path).text
+    assert 'Смирнов Павел' in visible and 'Тестова Мария' in visible
+    assert db.load_registry(event_id=event.id).result_count == 5
+
+
 def test_profile_statistics_use_official_results_event_tolerances_and_distance_median(database):
     from fastapi.testclient import TestClient
     from pacemaker_registry.main import app

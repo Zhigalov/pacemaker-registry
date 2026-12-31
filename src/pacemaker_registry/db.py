@@ -563,10 +563,11 @@ class ResultImport:
 def check_result_event(result: RaceResult, event: RegistryEvent):
     distance = result.event_distance
     if event.distance_km is not None and distance != event.distance_km:
+        hint = ("Откройте карточку нужной дистанции или добавьте её отдельно." if event.is_public
+                else "Сначала завершите ввод этой дистанции, затем добавьте другую отдельно.")
         raise ValueError(
             f"У участника дистанция {format_distance(distance)} км, здесь — "
-            f"{format_distance(event.distance_km)} км. Сначала завершите ввод этой дистанции, "
-            "затем добавьте другую отдельно."
+            f"{format_distance(event.distance_km)} км. {hint}"
         )
     match = _matches_event_details(event, result) if isinstance(result, ManualResult) else _matches_manual_event(event, result)
     if result.source_event_id != event.source_event_id and not match:

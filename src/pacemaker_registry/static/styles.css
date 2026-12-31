@@ -1643,6 +1643,18 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .event-status-filter a { padding: .35rem .65rem; border-radius: .55rem; color: var(--muted); font-size: .85rem; text-decoration: none; }
 .event-status-filter a[aria-current], .event-status-filter a:hover { background: var(--accent-soft); color: var(--accent); }
 .draft-team { scroll-margin-top: 1rem; }
+.team-add { margin: 0; }
+.team-add[open] { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.team-add summary { width: fit-content; padding: .25rem 0; font-size: .9rem; }
+.team-add > p { margin: .35rem 0; }
+@media (min-width: 24rem) {
+  .team-heading { display: grid; }
+  .team-heading > h2, .team-add { grid-area: 1 / 1; min-width: 0; }
+  .team-heading > h2 { justify-self: start; align-self: start; z-index: 1; }
+  .team-add summary { margin-left: auto; }
+}
+.team-add .result-form { padding-top: 0; border-top: 0; }
+.team-add .result-card { padding: var(--panel-padding); box-shadow: none; }
 .draft-steps {
   display: grid;
   grid-auto-flow: column;
