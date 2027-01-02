@@ -1361,7 +1361,7 @@ div.result-summary:hover { transform: none; box-shadow: none; }
 a.event-preview-count:hover { background: var(--accent-selected); }
 a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .events-no-matches { padding: .75rem 0; }
-.event-zone label { margin-top: .8rem; }
+.event-tail-settings label + label { margin-top: .8rem; }
 .event-heading { margin: 2rem 0; }
 .event-heading h1 { font-size: clamp(1.4rem, 4vw, 2.2rem); line-height: 1.25; }
 .event-heading p { color: var(--muted); }
@@ -1425,27 +1425,27 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .result-chart-marker.is-selected .result-marker-label,
 .result-chart-marker:focus-visible .result-marker-label { stroke: var(--chart-marker-strong); stroke-width: 2; fill: var(--chart-marker-selected); }
 .result-chart-marker.is-selected .result-marker-dot { fill: var(--chart-marker-strong); stroke-width: 3; }
-[data-event-rating] .event-chart-wrap { margin: .5rem 0 1rem; }
-[data-event-rating] .event-chart text { font-size: var(--chart-font); }
-[data-event-rating] .event-chart-readout { font-size: .85rem; margin-top: .35rem; }
-.finish-grip { cursor: grab; touch-action: none; }
-.finish-grip:active { cursor: grabbing; }
-.event-chart .finish-grip text { fill: currentColor; font-weight: 750; }
+:is([data-event-rating], [data-pace-rating]) .event-chart-wrap { margin: .5rem 0 1rem; }
+:is([data-event-rating], [data-pace-rating]) .event-chart text { font-size: var(--chart-font); }
+:is([data-event-rating], [data-pace-rating]) .event-chart-readout { font-size: .85rem; margin-top: .35rem; }
+.rating-grip { cursor: grab; touch-action: none; }
+.rating-grip:active { cursor: grabbing; }
+.event-chart .rating-grip text { fill: currentColor; font-weight: 750; }
 .event-zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
-.finish-summary[hidden] { display: none; }
+.rating-summary[hidden] { display: none; }
 .finish-summary { grid-template-columns: 1fr 1.35fr 1fr; }
-.finish-summary .event-zone { display: grid; align-content: start; gap: .25rem; font-size: .9rem; }
-.finish-summary output { font-variant-numeric: tabular-nums; }
-.finish-boundaries, .finish-tail-fields { display: grid; gap: .75rem; align-items: end; }
-.finish-boundaries { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 1rem 0 .5rem; }
-.finish-boundary { color: var(--warning-ink); font-weight: 650; }
-.finish-boundary--good { color: var(--score-green); }
+.rating-summary .event-zone { display: grid; align-content: start; gap: .25rem; font-size: .9rem; }
+.rating-summary output { font-variant-numeric: tabular-nums; }
+.rating-boundaries, .finish-tail-fields { display: grid; gap: .75rem; align-items: end; }
+.rating-boundaries { margin: 1rem 0 .5rem; font-weight: 650; color: var(--warning-ink); }
+.finish-boundaries { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pace-boundaries { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pace-boundaries label:last-child { color: var(--danger-ink); }
+.pace-boundaries label:first-child, .finish-boundary--good { color: var(--score-green); }
 .finish-tail-fields { grid-template-columns: 1fr 1fr .75fr; }
-[data-finish-advanced] .event-tail-settings { margin-top: .5rem; }
-[data-event-rating] .event-editor-actions { margin-top: .75rem; }
+.draft-rating-settings .event-tail-settings { margin-top: .5rem; }
+:is([data-event-rating], [data-pace-rating]) .event-editor-actions { margin-top: .75rem; }
 .event-zone { padding: .85rem; border-radius: 12px; border-top: 4px solid; }
-.event-zone h3 { margin: 0 0 .6rem; font-size: .9rem; }
-.event-zone p { font-size: .8rem; line-height: 1.5; margin: 0 0 .8rem; }
 .event-zone output { font-size: .85rem; font-weight: 650; }
 .event-zone--bad { background: var(--danger-soft); border-color: var(--danger); }
 .event-zone--normal { background: var(--warning-soft); border-color: var(--warning); }
@@ -1464,9 +1464,17 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .pace-editor-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; }
 .pace-editor-heading .event-note { margin: .25rem 0 0; }
 .pace-editor-controls { display: flex; align-items: center; gap: .75rem; max-width: 100%; }
-.pace-editor-controls .splits-toggle { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin: 0; cursor: pointer; }
+.pace-editor-controls .splits-toggle {
+  display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; margin: 0;
+  padding: .5rem .85rem; border-radius: .65rem; cursor: pointer;
+  font-size: .92rem; font-weight: 680; color: var(--accent); background: var(--surface-subtle);
+}
+.splits-toggle:has(:checked) { background: var(--accent-soft); }
 .splits-toggle input, .manual-result-form input[type="checkbox"] { width: 1.15rem; height: 1.15rem; min-height: 0; flex: 0 0 1.15rem; margin: 0; padding: 0; accent-color: var(--accent); }
 .pace-editor-controls .button { flex-shrink: 0; padding: .55rem .8rem; }
+.pace-editor .draft-rating-settings { margin: .4rem 0 0; }
+.pace-editor [data-save-state]:empty { display: none; }
+.pace-settings .event-chart-wrap .event-note { text-align: center; margin: 0; }
 .pace-settings { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pace-settings:disabled { opacity: .58; filter: grayscale(1); pointer-events: none; }
 .flag-editor { margin-bottom: 1.5rem; }
@@ -1561,11 +1569,11 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
   .pace-editor-controls { width: 100%; justify-content: space-between; }
   .event-zones { grid-template-columns: 1fr; }
   .finish-boundaries { grid-template-columns: 1fr 1fr; }
-  .finish-summary { gap: .4rem; }
-  .finish-summary .event-zone { border-top: 0; border-left-width: 4px; border-left-style: solid; padding: .6rem .75rem; }
+  .rating-summary { gap: .4rem; }
+  .rating-summary .event-zone { border-top: 0; border-left-width: 4px; border-left-style: solid; padding: .6rem .75rem; }
   .event-tail-settings { grid-template-columns: 1fr; }
   .event-chart text { font-size: 16px; }
-  .pace-editor .event-chart text { font-size: 28px; }
+  [data-pace-widget] .event-chart text { font-size: 28px; }
   .result-rating-preview .event-chart text { font-size: 28px; }
   .result-detail .result-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
   .result-scorecards > div { padding: .65rem; }

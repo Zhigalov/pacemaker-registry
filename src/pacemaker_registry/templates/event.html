@@ -187,12 +187,12 @@
     {% else %}<button class="button button--primary" type="submit">Сохранить формулу</button>{% endif %}
   </div>
   {% include '_rating_chart.html' %}
-  <div class="event-zones finish-summary" data-finish-summary hidden>
+  <div class="event-zones rating-summary finish-summary" data-finish-summary hidden>
     <div class="event-zone event-zone--excellent"><strong>Отлично · 10 баллов</strong><output data-excellent></output></div>
     <div class="event-zone event-zone--normal"><strong>Хорошо</strong><output data-normal></output></div>
     <div class="event-zone event-zone--bad"><strong>Плохо</strong><output data-bad></output></div>
   </div>
-  <div class="finish-boundaries">
+  <div class="rating-boundaries finish-boundaries">
     {{ finish_boundary('left_bad', 'Хорошо от') }}
     {{ finish_boundary('left_good', 'Отлично от') }}
     {{ finish_boundary('right_good', 'Отлично до') }}
@@ -211,9 +211,7 @@
   </div>
   <script type="application/json" data-rating-config>{{ defaults | tojson }}</script>
 </{{ rating_tag }}>
-{% if draft_settings %}<details class="draft-rating-settings"{% if error %} open{% endif %}><summary>Настройки оценки темпа на отрезках</summary>{% endif %}
 {% include '_pace_editor.html' %}
-{% if draft_settings %}</details>{% endif %}
 {% else %}
 <section class="event-editor" data-rating-widget>
   <h2>Оценка за финиш</h2>

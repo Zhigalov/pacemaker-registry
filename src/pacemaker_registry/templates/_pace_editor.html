@@ -14,39 +14,39 @@
       {% if not draft_settings %}<button class="button button--primary" type="submit">Сохранить темп</button>{% endif %}
     </div>
   </div>
-  <fieldset id="pace-settings" class="pace-settings" aria-label="Шкала оценки темпа"{% if not splits_enabled %} disabled inert{% endif %}>
-  {% with pace_editable=true %}{% include '_pace_chart.html' %}{% endwith %}
-  <div class="event-zones pace-zones">
-    <section class="event-zone event-zone--excellent">
-      <h3>Без штрафа · 10 баллов</h3><p>Отклонения внутри допуска не снижают оценку.</p>
-      <label>Допуск ±, с/км<input name="tolerance" type="number" min="0" max="598" step="1" value="{{ pace_values.get('tolerance', '') }}" required></label>
-    </section>
-    <section class="event-zone event-zone--normal">
-      <h3>Опорная точка</h3><p>Между допуском, этой точкой и началом экспоненты — линейное снижение.</p>
-      <label>Отклонение ±, с/км<input name="checkpoint" type="number" min="1" max="599" step="1" value="{{ pace_values.get('checkpoint', '') }}" required></label>
-      <label>Баллы<input name="checkpoint_score" type="number" min="0.1" max="10" step="0.1" value="{{ pace_values.get('checkpoint_score', '') }}" required></label>
-    </section>
-    <section class="event-zone event-zone--bad">
-      <h3>Начало экспоненты</h3><p>После этой границы оценка убывает по кривой и остаётся выше нуля.</p>
-      <label>Отклонение ±, с/км<input name="bad" type="number" min="2" max="600" step="1" value="{{ pace_values.get('bad', '') }}" required></label>
-      <label>Баллы на границе<input name="bad_score" type="number" min="0.1" max="10" step="0.1" value="{{ pace_values.get('bad_score', '') }}" required></label>
-    </section>
-  </div>
-  <div class="event-tail-settings">
-    <fieldset><legend>Резкость падения</legend>
-      <label>Масштаб, с/км<input name="decay" type="number" min="1" max="300" step="1" value="{{ pace_values.get('decay', '') }}" required></label>
-      <p>Меньше значение — быстрее падает оценка. Квадратная точка на графике управляет этим параметром.</p>
+  <details class="draft-rating-settings" data-pace-formula{% if error and splits_enabled %} open{% endif %}>
+    <summary>Формула оценки темпа</summary>
+    <fieldset id="pace-settings" class="pace-settings" aria-label="Шкала оценки темпа"{% if not splits_enabled %} disabled inert{% endif %}>
+      {% include '_pace_chart.html' %}
+      <div class="event-zones rating-summary" data-pace-summary hidden>
+        <div class="event-zone event-zone--excellent"><strong>Отлично · 10 баллов</strong><output data-tolerance></output></div>
+        <div class="event-zone event-zone--normal"><strong>Хорошо</strong><output data-checkpoint></output></div>
+        <div class="event-zone event-zone--bad"><strong>Плохо</strong><output data-bad></output></div>
+      </div>
+      <div class="rating-boundaries pace-boundaries">
+        <label>Допуск, с/км<input name="tolerance" type="number" min="0" max="598" step="1" value="{{ pace_values.get('tolerance', '') }}" required></label>
+        <label>Хорошо, с/км<input name="checkpoint" type="number" min="1" max="599" step="1" value="{{ pace_values.get('checkpoint', '') }}" required></label>
+        <label>Плохо от, с/км<input name="bad" type="number" min="2" max="600" step="1" value="{{ pace_values.get('bad', '') }}" required></label>
+      </div>
+      <details class="draft-rating-settings" data-pace-advanced>
+        <summary>Расширенные настройки</summary>
+        <div class="event-tail-settings">
+          <fieldset><legend>Баллы за темп</legend>
+            <label>Хорошо<input name="checkpoint_score" type="number" min="0.1" max="10" step="0.1" value="{{ pace_values.get('checkpoint_score', '') }}" required></label>
+            <label>На границе «Плохо»<input name="bad_score" type="number" min="0.1" max="10" step="0.1" value="{{ pace_values.get('bad_score', '') }}" required></label>
+          </fieldset>
+          <fieldset><legend>Снижение оценки</legend>
+            <label>Масштаб падения, с/км<input name="decay" type="number" min="1" max="300" step="1" value="{{ pace_values.get('decay', '') }}" required></label>
+            <label>Кривизна<input name="curve" type="number" min="0.5" max="3" step="0.1" value="{{ pace_values.get('curve', '') }}" required></label>
+            <input type="range" min="0.5" max="3" step="0.1" value="{{ pace_values.get('curve', 1) }}" data-pace-curve aria-label="Кривизна оценки темпа">
+          </fieldset>
+        </div>
+      </details>
+      <div class="event-editor-actions">
+        <button class="button" type="button" data-reset-pace>Вернуть значения по умолчанию</button>
+      </div>
     </fieldset>
-    <fieldset><legend>Форма кривой</legend>
-      <label>Кривизна<input name="curve" type="number" min="0.5" max="3" step="0.1" value="{{ pace_values.get('curve', '') }}" required></label>
-      <input type="range" min="0.5" max="3" step="0.1" value="{{ pace_values.get('curve', 1) }}" data-pace-curve aria-label="Кривизна оценки темпа">
-      <p>1 — обычная экспонента. Больше 1 — мягче в начале, резче вдали от границы.</p>
-    </fieldset>
-  </div>
-  <div class="event-editor-actions">
-    <button class="button" type="button" data-reset-pace>Вернуть значения по умолчанию</button>
-  </div>
-  </fieldset>
-  <p class="event-note" data-save-state role="status">Изменения применятся после сохранения.</p>
+  </details>
+  <p class="event-note" data-save-state role="status"></p>
   <script type="application/json" data-pace-defaults>{{ pace_defaults | tojson }}</script>
 </{{ pace_tag }}>

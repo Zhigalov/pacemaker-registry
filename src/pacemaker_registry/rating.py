@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class PaceRatingConfig:
     tolerance: float = 5
-    checkpoint: float = 10
-    bad: float = 30
+    checkpoint: float = 7
+    bad: float = 10
     checkpoint_score: float = 9
     bad_score: float = 7
     decay: float = 15
@@ -45,7 +45,7 @@ def parse_pace_rating(values: dict) -> PaceRatingConfig:
 
 
 def calculate_split_rating(deviation_seconds_per_km: float, config: PaceRatingConfig = PaceRatingConfig()) -> float:
-    """Symmetric pace score; default anchors preserve the original rating exactly."""
+    """Score faster and slower segments by the same absolute deviation."""
     deviation = abs(deviation_seconds_per_km)
     if deviation <= config.tolerance:
         return 10.0

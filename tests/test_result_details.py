@@ -18,7 +18,7 @@ def anyio_backend():
 
 def details(checkpoints=None, splits_enabled=True):
     event = db.RegistryEvent(1, 'Марафон <тест>', 'sub_minute',
-                             EventRatingConfig(left_score=6), PaceRatingConfig(tolerance=8), splits_enabled=splits_enabled)
+                             EventRatingConfig(left_score=6), PaceRatingConfig(tolerance=8, checkpoint=10, bad=30), splits_enabled=splits_enabled)
     if checkpoints is None:
         checkpoints = tuple({'distance_km': str(i), 'segment_distance_km': '1',
                              'time': f'{i * 5}:00', 'pace_per_km': '05:00'} for i in range(1, 43))

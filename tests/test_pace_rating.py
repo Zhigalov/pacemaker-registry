@@ -16,11 +16,11 @@ def anyio_backend():
     return "asyncio"
 
 
-def test_defaults_preserve_previous_scores_and_both_time_types():
+def test_default_pace_anchors_and_both_time_types():
     for t in (i / 10 for i in range(-3000, 3001)):
         d = abs(t)
-        expected = (10 if d <= 5 else 10 - (d - 5) / 5 if d <= 10
-                    else 9 - (d - 10) / 10 if d <= 30 else 7 * exp(-(d - 30) / 15))
+        expected = (10 if d <= 5 else 10 - (d - 5) / 2 if d <= 7
+                    else 9 - (d - 7) * 2 / 3 if d <= 10 else 7 * exp(-(d - 10) / 15))
         assert calculate_split_rating(t) == pytest.approx(expected)
     for time_type in (None, "round", "sub_minute"):
         assert db.RegistryEvent(1, "Тест", time_type).pace_formula == PaceRatingConfig()

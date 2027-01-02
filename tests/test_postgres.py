@@ -279,6 +279,7 @@ def test_schema_can_adopt_existing_installation_without_data_loss(database):
         '0032_performance_reports.sql',
         '0033_moderation_sender.sql',
         '0034_pacemaker_cities.sql',
+        '0035_pace_thresholds.sql',
     ]
     assert migrate.migrate() == []
     assert db.load_registry().result_count == 1
@@ -414,7 +415,8 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
     migrate.migrate()
 
     formula = EventRatingConfig(left_good=-18)
-    pace = PaceRatingConfig()
+    pace = PaceRatingConfig(checkpoint_score=8.5, bad_score=6, decay=12, curve=1.2)
+    old_pace = asdict(pace) | {"tolerance": 8, "checkpoint": 12, "bad": 30}
     with database() as connection:
         author, = connection.execute(
             "INSERT INTO accounts (yandex_user_id, is_admin) VALUES ('101', true) RETURNING id"
@@ -428,7 +430,7 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
                VALUES ('21ca4584-8f8b-47df-85ee-4fbcef005074', 'Общий старт', 'available', 'round', %s, %s, %s, false, CURRENT_DATE, 'Казань'),
                       ('pending', 'На проверке', 'pending_review', 'round', %s, %s, %s, false, CURRENT_DATE, 'Казань')
                RETURNING id""",
-            (Jsonb(asdict(formula)), Jsonb(asdict(pace)), author, Jsonb(asdict(formula)), Jsonb(asdict(pace)), author),
+            (Jsonb(asdict(formula)), Jsonb(old_pace), author, Jsonb(asdict(formula)), Jsonb(old_pace), author),
         )]
         result_ids = []
         for event_id in (public, pending):
@@ -455,7 +457,8 @@ def test_distance_migration_preserves_results_formulas_reviews_and_moderation(da
     assert migrate.migrate() == ['0025_event_distances.sql', '0026_result_visibility.sql', '0027_manual_results.sql',
                                  '0028_event_organizers.sql', '0029_backfill_event_organizers.sql',
                                  '0030_pacemaker_registry_visibility.sql', '0031_did_not_finish.sql',
-                                 '0032_performance_reports.sql', '0033_moderation_sender.sql', '0034_pacemaker_cities.sql']
+                                 '0032_performance_reports.sql', '0033_moderation_sender.sql', '0034_pacemaker_cities.sql',
+                                 '0035_pace_thresholds.sql']
     assert migrate.migrate() == []
     long = db.get_event(public)
     short = db.get_event_for_import(sample(source_event_id=long.source_event_id))
@@ -791,7 +794,7 @@ def test_city_backfill_counts_starts_once_and_preserves_profiles(database, tmp_p
         start('f', 'Новый   город', [new_city])
 
     monkeypatch.setattr(migrate, 'MIGRATIONS_DIR', migrations)
-    assert migrate.migrate() == ['0034_pacemaker_cities.sql']
+    assert migrate.migrate() == ['0034_pacemaker_cities.sql', '0035_pace_thresholds.sql']
     assert migrate.migrate() == []
     assert [db.get_pacemaker_profile(pid, with_results=False).city for pid in
             (winner, tied, known, empty, new_city)] == ['Орёл', None, 'Москва', None, 'Новый город']
@@ -1981,6 +1984,9 @@ def test_draft_splits_default_and_explicit_choice(database, admin_session, monke
     def checked():
         response = client.get(path)
         assert response.status_code == 200
+        controls, formula = response.text.split('<details class="draft-rating-settings" data-pace-formula>')
+        assert "data-splits-toggle" in controls
+        assert 'name="tolerance"' in formula and 'name="checkpoint"' in formula
         return " checked" in re.search(r"<input\b[^>]*\bdata-splits-toggle\b[^>]*>", response.text)[0]
 
     assert checked() == default_enabled
@@ -2157,7 +2163,7 @@ def test_formula_edits_are_scoped_and_preserve_other_settings(database):
     first, second = db.list_events()
     untouched = db.get_event(second.id)
     finish = EventRatingConfig(left_bad=-90, right_score=6)
-    pace = PaceRatingConfig(tolerance=8, bad=45)
+    pace = PaceRatingConfig(tolerance=8, checkpoint=10, bad=45)
     assert db.save_event_rating(first.id, finish)
     assert db.save_event_pace_rating(first.id, pace, splits_enabled=False)
     edited = db.get_event(first.id)

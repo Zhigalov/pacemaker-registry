@@ -73,9 +73,9 @@ def test_unrounded_target_pace_steps(flag, points):
 
 def test_uses_pace_only_when_checkpoints_cover_enough_distance():
     missing = performance(distance="10", flag="00:50", chip="50:00",
-                          checkpoints=({"segment_distance_km": "7.999", "pace_per_km": "05:30"},))
+                          checkpoints=({"segment_distance_km": "7.999", "pace_per_km": "05:10"},))
     rated = performance(distance="10", flag="00:50", chip="50:00",
-                        checkpoints=({"segment_distance_km": "8", "pace_per_km": "05:30"},))
+                        checkpoints=({"segment_distance_km": "8", "pace_per_km": "05:10"},))
     assert missing.score.splits_rating is None and missing.rating == 10
     assert rated.score.splits_rating == 7
     assert score([rated]) < score([missing])

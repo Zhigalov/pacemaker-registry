@@ -22,6 +22,37 @@ window.ratingChart = {
     }
     return groups;
   },
+  revealInvalid(form) {
+    form.addEventListener("invalid", event => {
+      let parent = event.target.closest("details");
+      while (parent) {
+        parent.open = true;
+        parent = parent.parentElement.closest("details");
+      }
+    }, true);
+  },
+  // Offset only the grips, keeping their guides on the actual time scale.
+  boundaries(svg, grid, handles) {
+    const element = this.element;
+    const unit = this.clamp(800 / svg.getBoundingClientRect().width, 0.8, 3);
+    const gap = 62 * unit;
+    const cy = 258 + 20 * unit;
+    svg.setAttribute("viewBox", "0 " + (26 - 28 * unit) + " 800 " + (232 + 82 * unit));
+    svg.style.setProperty("--chart-font", 13 * unit + "px");
+    function grip(key, px, cx, color, label, text) {
+      grid.append(element("line", {x1: px, x2: px, y1: 26, y2: 258, "stroke-dasharray": "4 4"}));
+      const handle = element("g", {"data-handle": key, class: "rating-grip", color});
+      handle.append(
+        element("title", {}, label + ": " + text),
+        element("line", {x1: px, y1: 258, x2: cx, y2: cy, stroke: color, "stroke-width": 1.5 * unit}),
+        element("rect", {x: cx - gap / 2, y: 258, width: gap, height: 52 * unit, fill: "transparent"}),
+        element("circle", {cx, cy, r: 9 * unit, fill: color, class: "event-handle"}),
+        element("text", {x: cx, y: cy + 24 * unit, "text-anchor": "middle"}, text)
+      );
+      handles.append(handle);
+    }
+    return {unit, gap, grip};
+  },
   hover(svg, x, score) {
     const hover = svg.querySelector('[data-hover]');
     hover.removeAttribute('hidden');
