@@ -12,6 +12,20 @@
       (Math.abs(t - bad) / c[side + '_decay']) ** c[side + '_curve']));
   }
 
+  // Results use whole seconds. Both endpoints of the green interval score 10.
+  function finishRanges({left_bad, left_good, right_good, right_bad}) {
+    const signed = n => n < 0 ? "−" + Math.abs(n) : n > 0 ? "+" + n : "0";
+    const range = (a, b) => a === b ? signed(a) + " с" : "от " + signed(a) + " до " + signed(b) + " с";
+    const normal = [];
+    if (left_bad < left_good) normal.push(range(left_bad, left_good - 1));
+    if (right_bad > right_good) normal.push(range(right_good + 1, right_bad));
+    return {
+      excellent: range(left_good, right_good),
+      normal: normal.join(" и ") || "Зона отключена",
+      bad: "раньше " + signed(left_bad) + " с или позже " + signed(right_bad) + " с",
+    };
+  }
+
   function pace(seconds, c) {
     const d = Math.abs(seconds);
     if (d <= c.tolerance) return 10;
@@ -20,7 +34,7 @@
     return c.bad_score * Math.exp(-Math.min(700, ((d - c.bad) / c.decay) ** c.curve));
   }
 
-  const models = {finish, pace};
+  const models = {finish, finishRanges, pace};
   if (typeof module !== 'undefined' && module.exports) module.exports = models;
   else root.ratingModels = models;
 })(globalThis);

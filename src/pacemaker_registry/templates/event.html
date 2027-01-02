@@ -21,15 +21,22 @@
 <script src="{{ asset_url('add.js') }}" defer></script>
 {% endif %}
 {% endblock %}
-{% macro red_finish_zone(side, title) %}
-{% set early = side == 'left' %}
-<section class="event-zone event-zone--bad">
-  <h3>{{ 1 if early else 5 }} · {{ title }}</h3>
-  <label>Граница, с<input name="{{ side }}_bad" type="number" min="{{ -600 if early else 0 }}" max="{{ 0 if early else 600 }}" step="1" value="{{ values.get(side ~ '_bad', '') }}" required></label>
-  <label>Масштаб падения, с<input name="{{ side }}_decay" type="number" min="1" max="300" step="1" value="{{ values.get(side ~ '_decay', '') }}" required></label>
-  <label>Кривизна<input name="{{ side }}_curve" type="number" min="0.5" max="3" step="0.1" value="{{ values.get(side ~ '_curve', '') }}" required></label>
+{% macro finish_boundary(key, label) %}
+{% set early = key.startswith('left') %}
+<label class="finish-boundary finish-boundary--{{ key.split('_')[1] }}">{{ label }}, с
+  <input name="{{ key }}" type="number" min="{{ -600 if early else 0 }}" max="{{ 0 if early else 600 }}" step="1" value="{{ values.get(key, '') }}" required>
+</label>
+{% endmacro %}
+{% macro finish_tail(side, title) %}
+<fieldset>
+  <legend>{{ title }}</legend>
+  <div class="finish-tail-fields">
+    <label>Баллы на границе<input name="{{ side }}_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get(side ~ '_score', '') }}" required></label>
+    <label>Масштаб падения, с<input name="{{ side }}_decay" type="number" min="1" max="300" step="1" value="{{ values.get(side ~ '_decay', '') }}" required></label>
+    <label>Кривизна<input name="{{ side }}_curve" type="number" min="0.5" max="3" step="0.1" value="{{ values.get(side ~ '_curve', '') }}" required></label>
+  </div>
   <input type="range" min="0.5" max="3" step="0.1" value="{{ values.get(side ~ '_curve', 1) }}" data-curve-slider="{{ side }}" aria-label="Кривизна · {{ title }}">
-</section>
+</fieldset>
 {% endmacro %}
 {% block before_main %}{% if notice == 'added' %}<span hidden data-analytics-goal="result_saved"></span>{% elif result %}<span hidden data-analytics-goal="result_preview"></span>{% endif %}{% endblock %}
 {% block content %}
@@ -168,7 +175,7 @@
 {% set rating_tag = 'section' if draft_settings else 'form' %}
 <{{ rating_tag }} class="event-editor"{% if not draft_settings %} action="/events/{{ event.id }}/rating" method="post"{% endif %} data-event-rating data-rating-widget>
   <div class="event-editor-heading">
-    <div><h2>Оценка за финиш</h2><p>Перетащите точки на графике или задайте значения в полях.</p></div>
+    <div><h2>Оценка за финиш</h2><p>Перетащите точки или введите секунды. Минус — раньше флага, плюс — позже.</p></div>
     {% if draft_settings %}
     <label class="draft-target-time" for="event-target-type">Тип времени
       <span class="registry-filter-select"><select id="event-target-type" name="target_time_type">
@@ -180,13 +187,24 @@
     {% else %}<button class="button button--primary" type="submit">Сохранить формулу</button>{% endif %}
   </div>
   {% include '_rating_chart.html' %}
-  <div class="event-zones">
-    {{ red_finish_zone('left', 'Слишком рано') }}
-    <section class="event-zone event-zone--normal"><h3>2 · Раньше цели</h3><output data-left-range></output><label>Баллы на границе<input name="left_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get('left_score', '') }}" required></label></section>
-    <section class="event-zone event-zone--excellent"><h3>3 · Допуск (10 баллов)</h3><div class="event-input-pair"><label>От, с<input name="left_good" type="number" min="-600" max="0" step="1" value="{{ values.get('left_good', '') }}" required></label><label>До, с<input name="right_good" type="number" min="0" max="600" step="1" value="{{ values.get('right_good', '') }}" required></label></div></section>
-    <section class="event-zone event-zone--normal"><h3>4 · Позже цели</h3><output data-right-range></output><label>Баллы на границе<input name="right_score" type="number" min="0.1" max="10" step="0.1" value="{{ values.get('right_score', '') }}" required></label></section>
-    {{ red_finish_zone('right', 'Слишком поздно') }}
+  <div class="event-zones finish-summary" data-finish-summary hidden>
+    <div class="event-zone event-zone--excellent"><strong>Отлично · 10 баллов</strong><output data-excellent></output></div>
+    <div class="event-zone event-zone--normal"><strong>Хорошо</strong><output data-normal></output></div>
+    <div class="event-zone event-zone--bad"><strong>Плохо</strong><output data-bad></output></div>
   </div>
+  <div class="finish-boundaries">
+    {{ finish_boundary('left_bad', 'Хорошо от') }}
+    {{ finish_boundary('left_good', 'Отлично от') }}
+    {{ finish_boundary('right_good', 'Отлично до') }}
+    {{ finish_boundary('right_bad', 'Хорошо до') }}
+  </div>
+  <details class="draft-rating-settings" data-finish-advanced>
+    <summary>Расширенные настройки</summary>
+    <div class="event-tail-settings">
+      {{ finish_tail('left', 'Раньше цели') }}
+      {{ finish_tail('right', 'Позже цели') }}
+    </div>
+  </details>
   <div class="event-editor-actions">
     <button class="button" type="button" data-reset-rating>Вернуть значения по умолчанию</button>
     <span data-save-state role="status"></span>

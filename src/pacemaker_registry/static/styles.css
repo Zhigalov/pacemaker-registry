@@ -1425,7 +1425,24 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .result-chart-marker.is-selected .result-marker-label,
 .result-chart-marker:focus-visible .result-marker-label { stroke: var(--chart-marker-strong); stroke-width: 2; fill: var(--chart-marker-selected); }
 .result-chart-marker.is-selected .result-marker-dot { fill: var(--chart-marker-strong); stroke-width: 3; }
-.event-zones { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .65rem; }
+[data-event-rating] .event-chart-wrap { margin: .5rem 0 1rem; }
+[data-event-rating] .event-chart text { font-size: var(--chart-font); }
+[data-event-rating] .event-chart-readout { font-size: .85rem; margin-top: .35rem; }
+.finish-grip { cursor: grab; touch-action: none; }
+.finish-grip:active { cursor: grabbing; }
+.event-chart .finish-grip text { fill: currentColor; font-weight: 750; }
+.event-zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+.finish-summary[hidden] { display: none; }
+.finish-summary { grid-template-columns: 1fr 1.35fr 1fr; }
+.finish-summary .event-zone { display: grid; align-content: start; gap: .25rem; font-size: .9rem; }
+.finish-summary output { font-variant-numeric: tabular-nums; }
+.finish-boundaries, .finish-tail-fields { display: grid; gap: .75rem; align-items: end; }
+.finish-boundaries { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 1rem 0 .5rem; }
+.finish-boundary { color: var(--warning-ink); font-weight: 650; }
+.finish-boundary--good { color: var(--score-green); }
+.finish-tail-fields { grid-template-columns: 1fr 1fr .75fr; }
+[data-finish-advanced] .event-tail-settings { margin-top: .5rem; }
+[data-event-rating] .event-editor-actions { margin-top: .75rem; }
 .event-zone { padding: .85rem; border-radius: 12px; border-top: 4px solid; }
 .event-zone h3 { margin: 0 0 .6rem; font-size: .9rem; }
 .event-zone p { font-size: .8rem; line-height: 1.5; margin: 0 0 .8rem; }
@@ -1436,7 +1453,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .event-editor label { display: grid; gap: .4rem; font-size: .82rem; }
 .event-editor input[type="number"], .draft-metadata-fields input { min-width: 0; width: 100%; border: 1px solid var(--line-strong); border-radius: 8px; padding: .55rem; font: inherit; background: #fff; color: var(--ink); }
 .event-editor input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.event-input-pair { display: grid; gap: .5rem; }
 .event-tail-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.2rem; }
 .event-tail-settings fieldset { min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; }
 .event-tail-settings legend { padding: 0 .5rem; font-size: .95rem; font-weight: 650; }
@@ -1453,7 +1469,6 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 .pace-editor-controls .button { flex-shrink: 0; padding: .55rem .8rem; }
 .pace-settings { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pace-settings:disabled { opacity: .58; filter: grayscale(1); pointer-events: none; }
-.pace-zones { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .flag-editor { margin-bottom: 1.5rem; }
 .flag-editor summary { cursor: pointer; color: var(--accent); font-weight: 650; padding: .5rem 0; }
 .flag-editor summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -1545,7 +1560,9 @@ a.event-preview-count:hover span:first-child { text-decoration: underline; }
 @media (max-width: 760px) {
   .pace-editor-controls { width: 100%; justify-content: space-between; }
   .event-zones { grid-template-columns: 1fr; }
-  .event-input-pair { grid-template-columns: 1fr 1fr; }
+  .finish-boundaries { grid-template-columns: 1fr 1fr; }
+  .finish-summary { gap: .4rem; }
+  .finish-summary .event-zone { border-top: 0; border-left-width: 4px; border-left-style: solid; padding: .6rem .75rem; }
   .event-tail-settings { grid-template-columns: 1fr; }
   .event-chart text { font-size: 16px; }
   .pace-editor .event-chart text { font-size: 28px; }

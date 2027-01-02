@@ -6,8 +6,11 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
   const fields = editable ? Object.fromEntries(keys.map(key => [key, form.querySelector(`[name="${key}"]`)])) : {};
   const svg = form.querySelector("[data-event-chart]");
   const readout = form.querySelector("[data-readout]");
+  const hint = readout.textContent;
   const observations = window.resultChartMarkers?.read(form) || [];
   const state = form.querySelector("[data-save-state]");
+  const advanced = form.querySelector("[data-finish-advanced]");
+  const summary = form.querySelector("[data-finish-summary]");
   const boundaries = ["left_bad", "left_good", "right_good", "right_bad"];
   const colors = ["var(--danger)", "var(--warning)", "var(--score-green)", "var(--warning)", "var(--danger)"];
   let config = defaults;
@@ -34,7 +37,8 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
   function readConfig() {
     if (!editable) return true;
     config = Object.fromEntries(keys.map(key => [key, Number(fields[key].value)]));
-    if (!valid()) {
+    summary.hidden = !valid();
+    if (summary.hidden) {
       state.textContent = "Проверьте границы и значения: зоны должны идти слева направо.";
       svg.setAttribute("aria-invalid", "true");
       return false;
@@ -62,6 +66,18 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
       }
       if (stops[i] !== stops[i + 1]) curves.append(element("polyline", {points: points.join(" "), fill: "none", stroke: colors[i], "stroke-width": 3}));
     }
+    if (!editable) {
+      drawTicks(grid);
+      if (observations.length) window.resultChartMarkers.render(svg, observations, x, y, readout);
+      return;
+    }
+    drawBoundaries(grid, handles);
+    for (const [zone, text] of Object.entries(window.ratingModels.finishRanges(config))) {
+      summary.querySelector(`[data-${zone}]`).textContent = text;
+    }
+    if (advanced.open) drawAdvanced(handles);
+  }
+  function drawTicks(grid) {
     const compact = svg.getBoundingClientRect().width < 600;
     const tickStep = compact ? Math.ceil(extent / 3 / 15) * 15
       : extent <= 150 ? 15 : Math.ceil(extent / 6 / 15) * 15;
@@ -74,16 +90,41 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
       lastX = px;
       grid.append(element("text", {x: px, y: 309, "text-anchor": "middle"}, Math.round(t)));
     });
-    if (observations.length) window.resultChartMarkers.render(svg, observations, x, y, readout);
-    if (!editable) return;
+  }
+  function drawBoundaries(grid, handles) {
+    // Keep grips and labels apart even for a zero-width zone. Only their
+    // positions move; the lines and curve stay on the true time scale.
+    const unit = clamp(800 / svg.getBoundingClientRect().width, 0.8, 3);
+    const gap = 62 * unit;
+    const left = clamp(x(config.left_good), gap * 1.5, x(0) - gap / 2);
+    const right = clamp(x(config.right_good), x(0) + gap / 2, 800 - gap * 1.5);
+    const centers = [
+      clamp(x(config.left_bad), gap / 2, left - gap), left,
+      right, clamp(x(config.right_bad), right + gap, 800 - gap / 2),
+    ];
+    const cy = 258 + 20 * unit;
+    svg.setAttribute("viewBox", "0 " + (26 - 28 * unit) + " 800 " + (232 + 82 * unit));
+    svg.style.setProperty("--chart-font", 13 * unit + "px");
+    grid.append(element("text", {x: x(0), y: 26 - 10 * unit, "text-anchor": "middle"}, "Флаг · 0 с"));
+    grid.append(element("line", {x1: x(0), x2: x(0), y1: 26, y2: 258, "stroke-dasharray": "2 3"}));
+    const labels = ["Начало левой жёлтой зоны", "Начало допуска", "Конец допуска", "Конец правой жёлтой зоны"];
     boundaries.forEach((key, i) => {
-      const px = x(config[key]);
+      const px = x(config[key]), cx = centers[i];
+      const color = i === 0 || i === 3 ? colors[1] : colors[2];
+      const text = format(config[key]);
       grid.append(element("line", {x1: px, x2: px, y1: 26, y2: 258, "stroke-dasharray": "4 4"}));
-      const handle = element("circle", {cx: px, cy: i % 2 ? 284 : 267, r: 9, fill: colors[i + 1], "data-handle": key, class: "event-handle"});
-      const labels = ["Начало левой жёлтой зоны", "Начало допуска", "Конец допуска", "Конец правой жёлтой зоны"];
-      handle.append(element("title", {}, labels[i] + ": " + format(config[key])));
+      const handle = element("g", {"data-handle": key, class: "finish-grip", color});
+      handle.append(
+        element("title", {}, labels[i] + ": " + text),
+        element("line", {x1: px, y1: 258, x2: cx, y2: cy, stroke: color, "stroke-width": 1.5 * unit}),
+        element("rect", {x: cx - gap / 2, y: 258, width: gap, height: 52 * unit, fill: "transparent"}),
+        element("circle", {cx, cy, r: 9 * unit, fill: color, class: "event-handle"}),
+        element("text", {x: cx, y: cy + 24 * unit, "text-anchor": "middle"}, text)
+      );
       handles.append(handle);
     });
+  }
+  function drawAdvanced(handles) {
     ["left", "right"].forEach(side => {
       if (config[side + "_bad"] !== config[side + "_good"]) {
         const scoreHandle = element("circle", {cx: x(config[side + "_bad"]), cy: y(config[side + "_score"]), r: 9, fill: colors[1], "data-handle": side + "_score", class: "event-handle"});
@@ -96,42 +137,52 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
       handle.append(element("title", {}, "Резкость экспоненты: " + (side === "left" ? "раньше цели" : "позже цели")));
       handles.append(handle);
     });
-    form.querySelector("[data-left-range]").textContent = config.left_bad === config.left_good ? "Зона выключена" : format(config.left_bad) + " → " + format(config.left_good);
-    form.querySelector("[data-right-range]").textContent = config.right_bad === config.right_good ? "Зона выключена" : format(config.right_good) + " → " + format(config.right_bad);
     form.querySelectorAll("[data-curve-slider]").forEach(slider => { slider.value = config[slider.dataset.curveSlider + "_curve"]; });
   }
+  function clearHover() {
+    svg.querySelector("[data-hover]").setAttribute("hidden", "");
+    readout.textContent = hint;
+  }
   function changed(rescale = true) {
+    if (rescale) clearHover();
     render(rescale);
     if (valid()) state.textContent = draft ? "Есть несохранённые изменения." : "Есть несохранённые изменения. Нажмите «Сохранить формулу».";
   }
   if (editable) {
-  keys.forEach(key => fields[key].addEventListener("input", () => changed()));
-  form.querySelectorAll("[data-curve-slider]").forEach(slider => slider.addEventListener("input", () => {
-    fields[slider.dataset.curveSlider + "_curve"].value = slider.value;
-    changed();
-  }));
-  form.querySelector("[data-reset-rating]").addEventListener("click", () => {
-    keys.forEach(key => { fields[key].value = defaults[key]; });
-    changed();
-  });
-  if (draft) {
-    const targetType = draft.elements.namedItem("target_time_type");
-    const presets = JSON.parse(draft.querySelector("[data-draft-defaults]").textContent);
-    if (targetType.value) defaults = presets[targetType.value];
-    targetType.addEventListener("change", () => {
-      if (!targetType.value) return;
-      const usingDefaults = keys.every(key => Number(fields[key].value) === defaults[key]);
-      defaults = presets[targetType.value];
-      if (usingDefaults) {
-        keys.forEach(key => { fields[key].value = defaults[key]; });
-        changed();
-      }
+    svg.addEventListener("pointerleave", clearHover);
+    advanced.addEventListener("toggle", () => render());
+    keys.forEach(key => {
+      const field = fields[key];
+      if (field.value && field.validity.valid) field.value = Number(field.value);
+      field.addEventListener("input", () => changed());
     });
-    draft.addEventListener("invalid", event => {
+    if (advanced.querySelector(":invalid")) advanced.open = true;
+    (draft || form).addEventListener("invalid", event => {
       const settings = event.target.closest(".draft-rating-settings");
       if (settings) settings.open = true;
     }, true);
-  }
+    form.querySelectorAll("[data-curve-slider]").forEach(slider => slider.addEventListener("input", () => {
+      fields[slider.dataset.curveSlider + "_curve"].value = slider.value;
+      changed();
+    }));
+    form.querySelector("[data-reset-rating]").addEventListener("click", () => {
+      keys.forEach(key => { fields[key].value = defaults[key]; });
+      changed();
+    });
+    if (draft) {
+      const targetType = draft.elements.namedItem("target_time_type");
+      const presets = JSON.parse(draft.querySelector("[data-draft-defaults]").textContent);
+      if (targetType.value) defaults = presets[targetType.value];
+      targetType.addEventListener("change", () => {
+        if (!targetType.value) return;
+        const usingDefaults = keys.every(key => Number(fields[key].value) === defaults[key]);
+        defaults = presets[targetType.value];
+        if (usingDefaults) {
+          keys.forEach(key => { fields[key].value = defaults[key]; });
+          changed();
+        }
+      });
+    }
   }
   function show(t) {
     if (!valid()) return;
@@ -143,17 +194,25 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
   const interaction = window.ratingChart.interact(svg, {
     start(event) {
       const handle = event.target.closest('[data-handle]');
-      return editable && handle && valid() ? {key: handle.dataset.handle, second: Number(handle.dataset.second)} : null;
+      if (!editable || !handle || !valid()) return null;
+      const key = handle.dataset.handle;
+      const offset = config[key] - seconds(window.ratingChart.position(svg, event).x);
+      return {key, second: Number(handle.dataset.second), offset, initial: config};
     },
     move(p, drag) {
       if (drag) {
         const key = drag.key;
         if (boundaries.includes(key)) {
           const limits = {
-            left_bad: [-600, config.left_good], left_good: [config.left_bad, 0],
-            right_good: [0, config.right_bad], right_bad: [config.right_good, 600],
+            left_bad: [-600, config.left_good], left_good: [-600, 0],
+            right_good: [0, 600], right_bad: [config.right_good, 600],
           };
-          fields[key].value = Math.round(clamp(seconds(clamp(p.x, 52, 752)), ...limits[key]));
+          const second = clamp(seconds(p.x) + drag.offset, -extent, extent);
+          const value = Math.round(clamp(second, ...limits[key]));
+          fields[key].value = value;
+          // A collapsed yellow interval must not trap the green grip at zero.
+          if (key === "left_good") fields.left_bad.value = Math.min(value, drag.initial.left_bad);
+          if (key === "right_good") fields.right_bad.value = Math.max(value, drag.initial.right_bad);
         } else if (key.endsWith("_score")) {
           fields[key].value = (Math.round(clamp(10 - (p.y - 26) / 23.2, 0.1, 10) * 10) / 10).toFixed(1);
         } else {
@@ -165,9 +224,15 @@ document.querySelectorAll("[data-rating-widget]").forEach(form => {
         }
         changed(false);
       }
-    show(seconds(p.x));
+      if (editable && !drag && p.y > 258) {
+        const grip = svg.querySelector(".finish-grip:hover");
+        if (grip) show(config[grip.dataset.handle]);
+        else clearHover();
+        return;
+      }
+      show(drag && boundaries.includes(drag.key) ? config[drag.key] : seconds(p.x));
     },
-    end: () => render(),
+    end() { render(); clearHover(); },
     keys: ['ArrowLeft', 'ArrowRight'],
     step: key => show(selectedSecond + (key === 'ArrowRight' ? 1 : -1)),
   });

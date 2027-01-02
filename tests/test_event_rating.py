@@ -112,6 +112,14 @@ async def test_event_save_reload_and_isolation(monkeypatch):
         assert page.status_code == 200
         assert "саб-минута" in page.text
         assert 'value="-45"' in page.text
+        basic, advanced = page.text.split('<details class="draft-rating-settings" data-finish-advanced>')
+        advanced = advanced.split("</details>", 1)[0]
+        assert "data-finish-summary" in basic
+        for side in ("left", "right"):
+            for name in ("bad", "good"):
+                assert f'name="{side}_{name}"' in basic
+            for name in ("score", "decay", "curve"):
+                assert f'name="{side}_{name}"' in advanced
         saved = await client.post("/events/1/rating", data=values, follow_redirects=True)
         assert saved.status_code == 200
         assert "Формула сохранена" in saved.text
